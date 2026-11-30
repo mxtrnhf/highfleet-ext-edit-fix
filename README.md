@@ -1,0 +1,29 @@
+# HighFleet Extended Editor Fix
+
+Adds an **Extended Editor** button to the main menu, returns to title via
+**Back to Menu** or **Escape**, and uses the game's native clone path for
+Shift-click copying. Credits and ordinary Shipworks keep their own buttons.
+
+**HighFleet Steam 1.163 only · Requires [Modloader v4.2.0-preview.1](https://github.com/logdot/Highfleet-Modloader/releases/tag/v4.2.0-preview.1)**
+
+[Changelog](CHANGELOG.md) · [Report an issue](https://github.com/mxtrnhf/highfleet-ext-edit-fix/issues)
+
+## Install
+
+1. Close the game and install Modloader.
+2. Build the DLL and copy it into `Modloader/mods/` under a versioned name
+   such as `hf_extended_editor_v0.1.2.dll`. Keep only one version active.
+
+## Development
+
+```sh
+cargo xwin build --locked --release --target x86_64-pc-windows-msvc
+```
+
+The build outputs `target/x86_64-pc-windows-msvc/release/hf_extended_editor.dll`.
+
+## Credits
+
+Built on logdot's [Highfleet-Modloader](https://github.com/logdot/Highfleet-Modloader),
+[patchy-rs](https://github.com/logdot/patchy-rs), and
+[highfleet-rs](https://github.com/logdot/highfleet-rs).
