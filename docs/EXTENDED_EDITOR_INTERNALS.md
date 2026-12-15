@@ -645,9 +645,13 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
      saves nothing or outright crashes (user never tried it).
    - Loading designs from `Objects/Designs` crashes the game.
    - Loading designs from `Ships` works correctly.
-   - Design availability is decided by the `profile_1` save slot: if
+   - Design availability: **SPECULATION (not confirmed)** — the theory is that
+     design availability is decided by the `profile_1` save slot: if
      `profile_1` has not unlocked a design, that design does not appear in the
-     list.
+     list. This is a viable theory because closing the extended editor in
+     vanilla irreparably corrupts the `profile_1` save slot, which is
+     presumably what the extended editor is using for whatever it needs
+     (profile data / active profile). Do not state as fact until verified.
 5. Ship loaded screen:
    - A small walker-like craft (legs visible) spawns around world origin;
      Russian ship stats panel appears to its left (ТЯГА/ВЕС, СКОРОСТЬ,
