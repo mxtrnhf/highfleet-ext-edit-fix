@@ -1,0 +1,389 @@
+# Extended Editor internals (HighFleet 1.163) — living LLM notes
+
+Purpose: dense notes for future LLM sessions working on the Extended Editor
+(`SCR_EDITOR_EXTENDED`) and on `hf_extended_editor` (`mxtrnhf/highfleet-ext-edit-fix`).
+Write for agent comprehension, not for humans. Append findings as they are verified;
+do not delete older entries unless plainly wrong (append a correction instead).
+
+Image addresses are base `0x140000000` (1.163 steamless/unpacked image
+`163 Highfleet/Highfleetcracked.exe`, verified against the running game's
+detours). Check bytes before patching; same version guard as every mod.
+
+## Repo / mod facts
+
+- Repo: `mxtrnhf/highfleet-ext-edit-fix` (private). Local clone:
+  `AI funnies/hf_extended_editor/`.
+- Permissions of `Duumvir-hf`: `push=true`, `pull=true`, `triage=true`;
+  `admin=false`, `maintain=false`. Direct push to `main` works without PR
+  (test commit `7ca14df` added a comment to `.gitignore`).
+- Mod DLL observed in the real install:
+  `Modloader/mods/hf_extended_editor_v0.1.2.dll`.
+- Crate: `hf-extended-editor` / lib `hf_extended_editor`, v0.1.2.
+- Depends on `highfleet-rs` rev `05c62078c6f896c141713a68b3991663e121b7bf`,
+  `Highfleet-Modloader` tag `v4.2.0-preview.1` (`highfleet-mod-api`,
+  `highfleet-patchy-client` as `patchy`).
+- `version()` returns true only for `"Steam 1.163"`.
+- No config file: all mod behaviour is hardcoded.
+
+## What the extended editor is
+
+- A separate level shell: `Data/Levels/EditorExtended.seria` has
+  `LVL_SCRIPT=SCR_EDITOR_EXTENDED`. It is the old pre-release object/part-library
+  editor, left in the exe (`Editor.cpp`), not a separate program.
+- Vanilla 1.163 **`Data/Levels/Credits.seria` also has
+  `LVL_SCRIPT=SCR_EDITOR_EXTENDED`** (151 has `SCR_CREDITS`). The mod rewrites
+  this to `SCR_CREDITS` in memory only for `Credits.seria` +
+  `SCR_EDITOR_EXTENDED`, so the title Credits button works normally.
+- Regular editor (`SCR_EDITOR`) and extended editor share the same Editor.cpp
+  code, same object model, same GUI widget system, many of the same globals.
+
+## Dispatcher / entry flow (1.163)
+
+- Level-script dispatcher `SomethingWithLevelSerias` `0x1402ac970`.
+  - `SCR_EDITOR` string `0x140375168`, ref at `0x1402b36ec`.
+    Branch calls `0x1400beea0(cl=1, dl=0, r8b=1)` at `0x1402b373e`
+    (inMenu=1, reset_view=0, constructor=1).
+  - `SCR_EDITOR_EXTENDED` string `0x140375178`, ref at `0x1402b38b0`.
+    - Case state 0: calls `0x1402eca20`, `0x1402eeb90`, etc.
+    - Case state 1: calls `0x1400beea0(cl=1, dl=0, r8b=0)` at `0x1402b3911`
+      (inMenu=1, reset_view=0, constructor=0).
+    - Case state 2: calls `0x1400d2260` (cleanup) at `0x1402b38ef`, then queues
+      `City.seria` at `0x1402b3900` (the mod intercepts this to return to Title).
+- Editor entry: `0x1400beea0(inMenu=cl, reset_view=dl, constructor=r8b)`.
+  - Sets `0x1403ef369 = inMenu`, `0x1403ef36a = constructor`,
+    `0x1403ef368 = 1` at end.
+  - `constructor=1` (SCR_EDITOR): calls `0x1400d09a0` (library load),
+    `0x1400d0ac0` (palette), `0x1400c3f70` (modern `EDC_*` panels:
+    SAVE/LOAD OBJECTS + TESTING GROUND) at `0x1400beff5..befff`; plays `"STOP"`
+    at `0x1400bf2c7` (`0x1402daf20`) and jumps to common tail.
+  - `constructor=0, inMenu=1` (SCR_EDITOR_EXTENDED): calls `0x1400d25e0`
+    (extended-only pre-setup, string vector/sort), `0x1400d09a0`, `0x1400d0ac0`,
+    `0x1400c7400` (legacy `ED_*` panels) at `0x1400bf2e5..bf2f4`.
+  - In-campaign ship editor (`constructor=0, inMenu=0, dl=1`, called from
+    `0x140210b7c`): defines all parts via `0x14021b190`, then `0x1400d0ac0` +
+    `0x1400c2550` (modern `ED_SHPWRK_*` panel).
+  - Common tail at `0x1400bfc33..bfc4f` sets `0x143a11964 = 2` if
+    `inMenu && !constructor` (extended-from-menu) else `1`.
+  - Audio branch at `0x1400bfd68`: if `constructor_mode == 0` builds
+    `"env_construction_01"` (`0x14035bcf8`) and calls `0x1402da7e0`; else builds
+    inline `"STOP"` (`0x504f5453`) and calls `0x1402da7e0`.
+    (Regular SCR_EDITOR also has the earlier `0x1402daf20("STOP")` call.)
+
+### Key globals
+
+| Global | Meaning |
+|---|---|
+| `0x1403ef36a` | constructor mode byte: 1 = regular SCR_EDITOR/shipworks constructor, 0 = extended editor. Many branches read this. |
+| `0x1403ef369` | inMenu / opened from menu byte. |
+| `0x1403ef368` | IsInEditor byte (set at end of `0x1400beea0`). |
+| `0x143a11964` | editor renderer mode: 2 = extended-from-menu, 1 = otherwise. Used by `0x14004c7f0`, `0x14024b810` and readout gating. |
+| `0x1403ef4f0` / `0x1403ef4f8` | smart-ptr/slot and raw pointer to the editor library object loaded by `0x1400d09a0`. |
+| `0x1403c11d0` | set 4 vs 1 by entry; unknown. |
+| `0x143a119a4` | set 0 vs 1 by entry; unknown. |
+| `0x147fc6fe4` | zeroed by entry; unknown. |
+| `0x1403ef390`, `0x1403ef378` | editor state reset in entry; `0x1403ef3b8` string vector filled by `0x1400d25e0`. |
+
+## Library lifecycle and corruption bugs
+
+- `0x1400d09a0` (called in all editor modes):
+  - allocates library object (size `0x128`, ctor `0x14027f200`), stores in
+    `0x1403ef4f0/8`.
+  - chooses filename by `0x1403ef36a`:
+    - constructor mode != 0 -> `Libraries/constructor.seria`
+      (`0x14035c0a8`), name `"CONSTRUCTOR_LIBRARY"`.
+    - constructor mode == 0 -> `Libraries/parts.seria` (`0x14035c0c8`),
+      name `"EDITOR_LIBRARY"`.
+  - loads via `0x140225930(library, path)` at `0x1400d09f0`; on failure destroys
+    the library.
+- Cleanup `0x1400d2260`:
+  - at `0x1400d22f2..0x1400d231a`: if library ptr non-null and
+    `constructor_mode == 0` (extended only), calls
+    `0x14024e3e0(library, "Libraries/parts.seria")` at `0x1400d230e`.
+  - `0x14024e3e0` is a whole-file `.seria` serializer (error string
+    `0x14036baa0`: `"ERR: Serialisation of %s failed, file %s can't be open."`);
+    plain write, no temp file, no atomic rename, no backup -> crash/abnormal
+    state during save truncates/corrupts live `Libraries/parts.seria`.
+  - Regular editor never writes `constructor.seria` here; it only destroys the
+    library.
+- Mod `serialize_parts` (`0x1400d230e` patch): calls original only when
+  `session_active() == false` (no transient profile). So when launched via the
+  mod, extended-editor edits to the parts library are NOT written on exit;
+  this protects `parts.seria` but also drops edits unless another explicit save
+  path exists.
+- Observed in play: exiting the extended editor without the mod irreparably
+  corrupts the campaign profile save (only recover by deleting save or restoring
+  the backup the game makes when capturing fleet HQ cities). Need to find the
+  exact native path that mutates the campaign profile in extended mode; the mod
+  currently avoids it with a transient `Profile` + skipping fleet collection /
+  fuel payout at `0x1400d22bd` and routing exit to Title.
+
+## UI architecture
+
+### Regular editor (`SCR_EDITOR`) / shipworks UI
+
+- `0x1400c3f70` (size `0x3482`): `EDC_SAVELOAD_PANEL` "SAVE/LOAD OBJECTS",
+  `EDC_TEST_PANEL` "TESTING GROUND"; identifiers `EDC_*`
+  (`EDC_SAVELOAD`, `EDC_RESET`, `EDC_TEST`, `EDC_TEST_DIF`,
+  `EDC_TEST_SMALL/MID/LARGE/CARRIER`, `EDC_TEST_FIGHT`, `EDC_TEST_LAND`...).
+- `0x1400c2550` (size `0x1a1b`): `ED_SHPWRK_*` shipworks panel.
+- `0x1400d0ac0` (size `0x1799`): shared palette/category builder
+  (`EDITOR_LIBRARY_*` + hardcoded vanilla `MDL_*` groups).
+- Style: `gui_mil`, `gui_mil_focus`, `gui_mil_click`, `gui_mil_blue`,
+  `gui_mil2`; fonts `dinpro_30_black`, `dinpro_18_black_shadow`,
+  `dinpro_14_reg`, `myriad_40`, `pollock_80`, `nixies_30`; text is mostly
+  localised keys (`EDITOR_LIBRARY_*`, `ED_SHPWRK_*`, `EDC_*`).
+- Click dispatch: `ClickFunc` `0x14012f120` (~`0xf340` bytes), matches `EDC_*`
+  / `ED_*` identifiers.
+
+### Extended editor UI
+
+- `0x1400c7400` (size `0x9591` = ~38 KB) is ONE function that constructs the
+  whole legacy UI: 124 `GUI_2` constructor calls (`0x14012a910`), 145 string
+  allocations (`0x140334094`), uses helpers `0x14021ae20` (128x), `0x14015c340`
+  (51x), `0x1400056e0` (85x), etc.
+- Identifier namespaces in this function (all `ED_*`):
+  - Panels: `ED_MAIN_PANEL`, `ED_LIBRARY_PANEL`, `ED_OBJECT_PANEL`,
+    `ED_SAVELOAD_PANEL`, `ED_PROP_PANEL`, `ED_IMAGE_PANEL`, `ED_SUB_PANEL`,
+    `ED_MESH_PANEL`, `ED_SLOTS_PANEL`.
+  - Main tools: `ED_CREATE` ("CREATE"), `ED_OBJECT` ("EDIT"),
+    `ED_SAVELOAD` ("SAVE/LOAD"), `ED_LIBRARY_INV` (LIBRARY section).
+  - Save/load: `ED_SAVELOAD_NAME` "FILENAME", `ED_SAVELOAD_LIST`,
+    `ED_SAVELOAD_SAVE`, `ED_SAVELOAD_LOAD`, strings "Ship"/"Ships".
+  - Object properties: `ED_OBJ_PROP`, `ED_PROP_LAYER1..12`, `ED_PROP_LEFTTHRUST`,
+    `ED_PROP_RIGHTTHRUST`, `ED_PROP_LEG`, `ED_PROP_CANNON_01`,
+    `ED_PROP_CANNON_02`, `ED_PROP_MISSILE`, `ED_PROP_EVAC`,
+    `ED_PROP_NAME`, `ED_PROP_OID`, `ED_PROP_SHIPNAME`, `ED_PROP_COUNT`,
+    `ED_PROP_DESC`, `ED_PROP_ICON`, `ED_PROP_PRICE`, `ED_PROP_RESOURCES`,
+    `ED_PROP_RESOURCE`, `ED_PROP_DENSITY`, `ED_PROP_BRIGHTNESS`,
+    `ED_PROP_HP`, `ED_PROP_HP_LOCK`, `ED_PROP_EXPLOSIVE`,
+    `ED_PROP_EXPLOSIVE_R`, `ED_PROP_WEAPON_AMMO`, `ED_PROP_WEAPON_TYPE`,
+    `ED_PROP_WEAPON_LOAD`, `ED_PROP_WEAPON_RELOAD`, `ED_PROP_ARMOR`,
+    `ED_PROP_WEAPON_RATE`, `ED_PROP_POWER`, `ED_PROP_POWER_NEED`,
+    `ED_PROP_POWER_PRIORITY`, `ED_PROP_AMMOBOX`, `ED_PROP_AMMOBOX_NEED`,
+    `ED_PROP_AMMOBOX_PRI`, `ED_PROP_FUEL`, `ED_PROP_FUEL_NEED`,
+    `ED_PROP_BURN_HP`, `ED_PROP_BURN_TEMP`, `ED_PROP_BURN_GEN`,
+    `ED_PROP_THRUST`, `ED_PROP_AT`, `ED_PROP_LEGFORCE`, `ED_PROP_ROTATION`,
+    `ED_PROP_GLOGIC`, `ED_PROP_GLOGIC_ON`, `ED_PROP_ELOGICS`,
+    `ED_PROP_ELOGIC`, `ED_PROP_ROTAT`, `ED_PROP_STAGE`, `ED_PROP_Z`,
+    `ED_PROP_SCALE_X`, `ED_PROP_SCALE_Y`, `ED_PROP_FLOOR`,
+    `ED_PROP_FLOOR_ON`, `ED_PROP_FLOOR_AUX`, `ED_PROP_FLOOR_SUP`,
+    `ED_PROP_FLOOR_EXTRA`, `ED_PROP_TILEGROUP`, `ED_PROP_TILESCRIPT`,
+    `ED_PROP_HPLOCK` (some keys appear in other funcs too).
+  - Image: `ED_OBJ_IMAGE`, `ED_IMAGE_PANEL`, `ED_IMAGE_MASK`,
+    `ED_IMAGE_MASK_MESH`, `ED_IMAGE_MASK_CLEAR`, `ED_IMAGE_SPRITES`,
+    `ED_IMAGE_STAGE`, `ED_IMAGE_AMBI`, `ED_IMAGE_Z`, `ED_IMAGE_SHIFTX`,
+    `ED_IMAGE_SHIFTY`, `ED_IMAGE_ANGLE`, `ED_IMAGE_SCALEX`,
+    `ED_IMAGE_SCALEY`, `ED_IMAGE_OPACITY`, `ED_IMAGE_BACKGROUND`,
+    `ED_IMAGE_MIDGROUND`, `ED_IMAGE_TILE`, `ED_IMAGE_ADJUST`,
+    `ED_IMAGE_ANISPEED`, `ED_IMAGE_RENDERMESH`, `ED_IMAGE_IMAGES`,
+    `ED_IMAGE_PIN`.
+  - Sub-objects: `ED_OBJ_SUB`, `ED_SUB_PANEL`, `ED_SUB_ADD`, `ED_SUB_LIST`,
+    `ED_SUB_PIN`.
+  - Mesh: `ED_OBJ_MESH`, `ED_MESH_PANEL`, `ED_MESH_MODUL_WIDTH/HEIGHT`,
+    `ED_MESH_MODUL`, `ED_MESH_BOX_WIDTH/HEIGHT`, `ED_MESH_BOX`,
+    `ED_MESH_CIRCLE_RADIUS/POINTS`, `ED_MESH_CIRCLE`, `ED_MESH_PIN`.
+  - Slots/couplings: `ED_OBJ_SLOTS`, `ED_SLOTS_PANEL`,
+    `ED_SLOTS_MODUL_WIDTH/HEIGHT`, `ED_SLOTS_FERMA`, `ED_SLOTS_MODUL`,
+    `ED_SLOTS_ROTOR`, `ED_SLOTS_ROTATION`, `ED_SLOTS_BUILDING`,
+    `ED_SLOTS_TYPE1..12`, `ED_SLOTS_TYPE_M`, `ED_SLOTS_TYPE_S`,
+    `ED_SLOT_PIN`.
+- Style: `gui_std`, `gui_std_focus`, `gui_std_click` (old distortion/texture
+  button family), `gui_std_text` for text fields, font `flash_large_shadow`;
+  labels are **hardcoded English literals in the exe** (e.g. "MAIN TOOLS",
+  "LIBRARY", "EDIT OBJECT", "SAVE/LOAD OBJECTS", "CREATE", "PROPERTIES",
+  "EDIT PROPERTIES", "L. THRUST", "TILE TYPE", "COUPLINGS", "GEOMETRY", ...),
+  not localised keys. Identifiers `ED_*` are used for clicks; captions are raw
+  text.
+- Same `GUI_2` class and renderer as the modern editor (size `0xe70`,
+  identifier at `+0xa40`); all widgets can be found/restyled by identifier.
+- Extended-only pre-setup `0x1400d25e0` walks a list at `[0x143a119e8+0x50]`
+  copying strings into a sorted vector at `0x1403ef3b8`. Unknown purpose
+  (probably saved-object/ship list for the legacy SAVE/LOAD panel).
+- Label pass: `0x1400d4380` (size `0x2be4`) and `0x1400d6f70` (second label
+  function), both branch on `0x1403ef36a` / `0x1403ef369` / `0x1403ef368`.
+  They draw editor text/pins (`ED_*_PIN`), `HLP_EDITOR_01/02`,
+  `EDITOR_TOTAL_REPAIR_*`, `ED_OBJ`, and the top-centre `"%i %i"` coordinate
+  readout (format string at `0x14035bdec`, object pointer `0x1403c0d40`;
+  gated by `0x1403ef369` and `0x143a11964`). Native label calls:
+  `0x14016f290` (printf -> font, x, y, align) and `0x14016eb40`
+  (`displayLableRotation_`), font restyle `0x14016f120`.
+- Input: `0x14018dbf0` (`SomethingInputTask`) reads editor state and held part
+  global `0x1403c0d88`; `0x1400bbbf0` is editor mouse/click handling;
+  branch on constructor flag at `0x1400bc0a2` (6 bytes) and `0x1400bc13d`
+  (7 bytes) controls whether Shift-click clone is allowed. `ClickFunc`
+  `0x14012f120` handles all `ED_*` button actions.
+
+### `ITEM_UNDEF`
+
+- Literal string `"ITEM_UNDEF"` at `0x140373ee0`; referenced at `0x140292e60`
+  inside constructor `0x140292e50`, which initialises a struct with name
+  `"ITEM_UNDEF"`, strings `"@"` at `+0x28/+0x48`, empty strings at several
+  offsets, floats at `+0x168..` etc. So it is a hardcoded default name in a
+  data object constructor, not a failed localisation lookup.
+- In play it stays `ITEM_UNDEF` permanently: with `MDL_AMMO_02` held on the
+  cursor it still shows `ITEM_UNDEF`; after loading a ship it still shows
+  `ITEM_UNDEF` (not last-loaded ship name). Do NOT describe it as
+  "selected/current item placeholder" (that was a wrong guess).
+- TODO: identify callers of `0x140292e50` and which draw path prints it; likely
+  the legacy stats/ship-info card or library preview header not populated in
+  extended mode.
+
+## Mod `hf_extended_editor` source map (v0.1.2)
+
+`src/lib.rs` hooks (all verified in game log "hooks installed"):
+
+| Site | Kind | Handler / effect |
+|---|---|---|
+| `0x1401fc71d` | detour 7B | `finish_title_menu`: releases transient Profile if any, calls `menu::add_title_button()`. Runs during title construction. |
+| `0x14012f1e3` | detour 7B | `handle_click`: `TITLE_EXTEDITOR` -> `enter_editor()` on button==1; `ED_EXTEDITOR_EXIT` -> `exit_editor()` on button==1; also any `ED_SHPWRK_EXIT`/`EDITOR_EXIT_YES`/`SCR_ED_RUN` click during session -> `exit_editor()`. |
+| `0x140211220` | detour 5B | `exit_editor`: if not returning, queue `Title.seria` and return true; otherwise false. |
+| `0x140292ab0` | detour 6B | `transient_profile`: returns stored transient `Profile*` instead of real profile pointer. |
+| `0x1402b39b9` | detour 5B | if session active jump to `0x1402c755c`, else original call `0x140292a90`. |
+| `0x1402b38ef` | detour 5B | `close_phase_three`: if session active, `exit_editor` and return; else call original `0x1400d2260` cleanup. |
+| `0x1400d22bd` | detour 5B | if session active, jump to `0x1400d22e8` (skip `0x140292a90` fleet collection + fuel payout) but still let cleanup release GUI/libs after `0x1400d22a2`. |
+| `0x1400d230e` | patch_call 5B | `serialize_parts`: skip `0x14024e3e0(library, "Libraries/parts.seria")` when session active; else original. |
+| `0x1402b3911` | patch_call 5B | `initialize_editor`: call original `0x1400beea0(menu_mode, reset_view, constructor_mode)`; if session active call `menu::add_exit_button()`. |
+| `0x140240f04` | patch_call 5B | `load_level`: if pending level is `Credits.seria` and `LEVEL_SCRIPT` is `SCR_EDITOR_EXTENDED`, assign `"SCR_CREDITS"`; call original `0x1402d4270`. |
+| `0x1400bc0a2` | patch_call 6B | `should_clone_held_item`: true if session active or `CONSTRUCTOR_MODE != 0`; following `JZ` keeps native Shift/category/placement guards. |
+| `0x1400bc13d` | patch_call 7B | same clone predicate for second constructor-mode check in `Editor_MouseButtonHandler`. |
+
+Other constants:
+- `EDITOR_SHELL = "EditorExtended.seria"`, `TITLE_SHELL = "Title.seria"`.
+- Transient profile: size `0x5e8`, allocated `0x140334094`, ctor `0x140289530`;
+  stored in `EDITOR_PROFILE` (atomic ptr); released by virtual deleting
+  destructor `vtable[0](profile, 1)` in `finish_title_menu`.
+- `queue_level` `0x14025afd0(name, 0, 0)`.
+- `CURRENT_LEVEL 0x1403c13b0`, `PENDING_LEVEL 0x1403c1390`,
+  `LEVEL_SCRIPT 0x1403c2b80`, `CONSTRUCTOR_MODE 0x1403ef36a`.
+- `enter_editor` requires current level `Title.seria`, pending level empty,
+  session inactive, and `Data/Levels/EditorExtended.seria` exists.
+
+`src/menu.rs`:
+- Adds native `Gui` buttons via `0x140334094` alloc + `0x14012a910` ctor,
+  root `0x147fc6f88`, root vtable `+0x50` attach, gui vtable `+0x2c0` init,
+  `+0x88` load; native string assign `0x1400056e0`.
+- `Gui` size `0xe70`, `IDENTIFIER` offset `0xa40`.
+- Title button: id `TITLE_EXTEDITOR`, text `"EXTENDED EDITOR"`, x=0, y=355,
+  w=416, h=42; backgrounds `hud_flat_green` / `thin_white` / `editor_yellow`;
+  text color `0xffa8fc00`; font `dinpro_20_black`, scale 1.0; align=2,
+  clickable=1, focusable=1, dragable=0, blendenable/`font_blend`=0.
+- Exit button: id `ED_EXTEDITOR_EXIT`, text `"BACK TO MENU"`, x=0, y=470,
+  w=212, h=42; backgrounds `gui_std` / `gui_std_focus` / `gui_std_click`
+  (old style); text color white; font `dinpro_20_black`.
+  (Notice title button uses modern-ish flat/green/yellow style, exit button
+  uses old `gui_std` style — likely one visible inconsistency.)
+
+## Play observations so far (screenshots + user statements)
+
+Chronological; screenshots were sent in chat, not stored in repo unless added.
+
+1. First entry screen:
+   - Grey/blue background (`env_construction_01` audio), empty world.
+   - Top-left `MAIN TOOLS` panel (`ED_MAIN_PANEL`, old `gui_std` look):
+     `CREATE` (leftmost, browse all items), `EDIT` (greyed/disabled until a
+     body is selected), `SAVE/LOAD` (rightmost, save/load designs).
+   - Centre huge `ITEM_UNDEF` label; top-centre `0 0` (native `%i %i` readout);
+     top-right `ELEVATION U up P down Backslash auto holding: -` is QoL's
+     editor hint, NOT part of extended editor.
+2. CREATE / library:
+   - Clicking `CREATE` opens `LIBRARY` panel under main tools: old
+     cargo/inventory-style grid of part icons with `999` counts; names are
+     Russian (e.g. "БОЛЬШОЙ БРОНЕЭЛЕМЕНТ", "УК-225", "АК-100", etc.), many
+     rows/columns.
+   - With `MDL_AMMO_02` held on cursor (top-right QoL line
+     `holding: MDL_AMMO_02 floor=0 type=0x0 (manual)`), the item renders at the
+     cursor, yet `ITEM_UNDEF` remains unchanged.
+3. EDIT / selection:
+   - `EDIT` is greyed until a body is selected.
+   - Selecting: hold LMB and drag a selection box, OR Shift+LMB.
+   - Selection box over a static non-joint block selects the whole connected
+     static block group.
+4. SAVE/LOAD:
+   - Saves only the bodies currently selected (makes saving feel useless for
+     full ships; it is a partial-body save).
+   - Loading designs from `Objects/Designs` crashes the game.
+   - Loading designs from `Ships` works correctly.
+   - Design availability is decided through campaign profile 1.
+5. Ship loaded screen:
+   - A small walker-like craft (legs visible) spawns around world origin;
+     Russian ship stats panel appears to its left (ТЯГА/ВЕС, СКОРОСТЬ,
+     ДАЛЬНОСТЬ, РАСХОД, СГН.МОЩЬ, РАЗМЕР, МАССА with breakdown, ТЯГА, ВРЕМЯ
+     БОЯ, ГЕНЕРАЦИЯ, БЕСКОМПЛЕКТ, ИК-ЗАМЕТН., РАД-ЗАМЕТН., КОМАНДА, СТОИМОСТЬ,
+     COMBAT VALUE) — this is the regular editor's GUI/stat card.
+   - `ITEM_UNDEF` is still shown above.
+   - `0 0` readout changes (e.g. `-1 0`, `-25 0` as cursor moves).
+6. GUI layering issue (user clarification):
+   - Extended editor's OWN widgets (MAIN TOOLS, LIBRARY, etc.) are screen-locked
+     and move with the camera like the regular editor's HUD.
+   - The regular editor's GUI also exists/spawns in extended editor, BUT it is
+     placed at world coordinates `(0, 0)` (the ship-load location), stays there
+     instead of following the screen, and only spawns when a ship is loaded.
+     So panning/zooming drifts it away — this is the visible jank.
+7. Audio:
+   - Extended editor does NOT stop the Onirya background music when loaded;
+     regular editor does stop it (`"STOP"` path in `0x1400beea0`).
+   - Extended editor constantly plays `env_construction_01` (built in
+     `0x1400beea0` at `0x1400bfd68` because constructor_mode == 0).
+   - That construction ambience was in regular editor in very old HighFleet
+     versions, removed around 1.12/1.13/1.14.
+8. Save corruption:
+   - Exiting extended editor (vanilla / without mod) irreparably corrupts the
+     campaign profile save; recovery only delete save or restore a backup
+     (game's intended backup is created when capturing fleet HQ cities).
+   - Mod's transient `Profile` + skipping fleet collection/fuel payout +
+     returning to Title avoids this in the modded path.
+   - Separately, `Libraries/parts.seria` is rewritten on exit in extended mode
+     (see above); the mod suppresses that while the transient session is active.
+
+## Direction already discussed (UI refit, not rewrite)
+
+- Recommendation: keep legacy editing backend (ClickFunc/ED_* handlers, Body
+  editing, library load/save), replace/restyle the UI shell. Do not rewrite the
+  editor from scratch unless aiming at a new editor product.
+- Because ALL extended controls have stable `ED_*` identifiers and use the same
+  `GUI_2` widget system as the modern editor:
+  - Option A: after `0x1400beea0` / `0x1400c7400` builds legacy panels, walk the
+    GUI registry and restyle/relayout controls by `ED_*` identifier, or hide
+    old panels and create replacement modern controls with the same
+    identifiers (so `ClickFunc` handlers still work unchanged).
+  - Option B: replace the 38 KB `0x1400c7400` builder with a new layout
+    builder that creates modern widgets/identifiers. More work but cleaner.
+- Native GUI cookbook: `hf_notes/hf_graphics/native-gui.md`,
+  `highfleet-allies/ally/src/shipworks.rs`, `.../precombat.rs`. Known `Gui`
+  fields: `identifier` `+0xa40`, `backname`/`backname_focus`/`backname_use`,
+  `font`, `font_scale`, `text`, `text_color`, `clickable`, `focusable`,
+  `dragable`, `align`, `gui_i1`, `font_blend`, active/state, position
+  `Body.position_x/y`, hitbox `+0x218/+0x21c`; vtable `+0x50` attach, `+0x88`
+  load, `+0x2c0` init (12 args). Never rebuild lists under hover; check
+  registry membership before dereference; avoid Patchy stack-arg calls to
+  `+0x2c0` (stack layout trap — use direct field writes/recipe).
+- Known concrete fixes/improvements to plan:
+  - Stop Onirya music on extended load and suppress `env_construction_01` to
+    match modern editor (`"STOP"` path).
+  - Make regular-editor GUI spawned in extended mode screen-locked / parented
+    correctly instead of world `(0,0)`; or hide/replace it.
+  - Modern style/font/localisation swap (`gui_std*` -> `gui_mil*`,
+    `flash_large_shadow` -> `dinpro_*`, localised keys), clean up disabled
+    EDIT state styling, add missing tooltips.
+  - Safe save pipeline for parts/library (explicit save, temp+rename, backup);
+    fix or guard SAVE/LOAD of `Objects/Designs` (CTD) and partial-body save
+    semantics; investigate why exit corrupts profile without mod.
+  - Identify/fix or hide `ITEM_UNDEF`; maybe real selected-object name label.
+
+## Open questions / TODO for next sessions
+
+- Catalogue the remaining extended panels from play screenshots: EDIT object
+  panels (Properties, Image, Sub, Mesh, Slots) and SAVE/LOAD object screen.
+  Record which controls/fields are actually used, which are confusing/broken.
+- Find callers of `0x140292e50` (ITEM_UNDEF struct ctor) and the code that
+  draws it; see what field should name the current object/ship.
+- Find the function drawing the regular editor's stat card in extended mode and
+  why it is placed at world `(0,0)`; identify a fix hook.
+- Pinpoint exact extended-mode path that corrupts the campaign profile on exit
+  (beyond `Libraries/parts.seria` auto-save).
+- Map every `ED_*` identifier to its click handler in `ClickFunc 0x14012f120`
+  (especially which panels are functional vs dead).
+- Determine how `0x1400d25e0`'s sorted string vector is used by SAVE/LOAD.
+- Decide whether to extend mxtrnhf's `hf_extended_editor` crate in place
+  (likely yes; it is clean, small, push access confirmed) and where to add
+  hooks/UI code.
