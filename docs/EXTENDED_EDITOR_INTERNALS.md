@@ -429,6 +429,103 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
          property editor touch it; the fuel rectangle pass is hard-coded to
          `MDL_FUEL_02` there. TODO: verify user's MDL_FUEL_03 example against
          that note.
+3b. IMAGE tab (`EDIT IMAGE`, screenshot + code research):
+   - Screenshot shows: top-left buttons `SET MASK`, `MESH MASK`, `CLEAR MASK`;
+     top-right current-animation list (`ED_IMAGE_SPRITES`) with entries
+     `ferma2x1_01_back`, `ferma2x1_01_front`, `large_cargo_2x4_01` and green
+     scrollbar; capsule fields `STAGE 0`, `SHIFT X 0`, `SHIFT Y 0`, `SCALE X 1`,
+     `SCALE Y 1`, `AMBI 0`, `Z 1`, `ANGLE 0`, `OPACITY 1`, `ANISPEED 0`;
+     buttons `BACK`, `ADJUST`, `TILE`, `MESH OFF`; bottom alphabetical full
+     animation list (`AIRBORNE_C` ... `ITEM_INJURED_04`) with scrollbar.
+   - User observations (inexperienced with this tab, has scarcely used it):
+     - Top section = current animation list; half-bugged: cannot switch existing
+       animations; you create a new one, set an animation, and it becomes
+       locked (the first animation chosen for an entry is also the last for that
+       entry). To switch animations again you must delete that entry and create
+       a new empty one.
+     - Bottom section = full game animation list, alphabetical, scrollable;
+       would greatly benefit from a search function.
+     - Some circular/capsule buttons do nothing; others not tried yet.
+   - Code findings (Ghidra loaded 1.163 `Highfleet.exe.unpacked.exe`):
+     - Panel identifiers/captions in builder `0x1400c7400`: `SET MASK` =
+       `ED_IMAGE_MASK`; `MESH MASK` = `ED_IMAGE_MASK_MESH`; `CLEAR MASK` =
+       `ED_IMAGE_MASK_CLEAR`; `BACK` = `ED_IMAGE_BACKGROUND`; `MID` =
+       `ED_IMAGE_MIDGROUND`; `TILE` = `ED_IMAGE_TILE`; `ADJUST` =
+       `ED_IMAGE_ADJUST`; `MESH`/`MESH OFF` = `ED_IMAGE_RENDERMESH`; list ids
+       `ED_IMAGE_SPRITES` (current) and `ED_IMAGE_IMAGES` (full list).
+     - Refresh/sync function `0x140146840` (Ghidra misname
+       `setupPropsSecondaryMapModes`; not yet renamed): updates widget values
+       from current editor Body. Populates `ED_IMAGE_SPRITES` rows from Body
+       sprite vector `+0x8c0..+0x8c8` using `sprite+0x90` animation name
+       (`0x14014c4b8..c540`, list-add helper `0x14015c540`). `ED_IMAGE_MASK`
+       caption = mask sprite's animation name if `Body+0x8b8 != 0` else
+       `"SET MASK"`. `ED_IMAGE_MASK_MESH` caption = `"MESH MASK ON"` /
+       `"MESH MASK OFF"` from `Body+0x8f4`. `ED_IMAGE_RENDERMESH` caption =
+       `"UNSET"` / `"MESH ON"` / `"MESH OFF"` from `Body+0x8ec`.
+     - Commit function `0x14015a600` (Ghidra `Shipworks_CommitPropertyEdit`):
+       capsule field edits write to selected sprite (index from
+       `ED_IMAGE_SPRITES` list `+0xee8`) OR, if `ED_IMAGE_MASK` button
+       `isChecked` (`+0xc7d`) is nonzero, to the mask sprite `Body+0x8b8`.
+       Mapped writes seen: `STAGE` -> `sprite+0x114` (int);
+       `SHIFTX/SHIFTY` -> `sprite+0x58/+0x5c` (float); `ANGLE` ->
+       `sprite+0x60` (radians, degrees * 0.017453292); `SCALEX/SCALEY` ->
+       `sprite+0x68/+0x6c`; `OPACITY` -> `sprite+0x128`;
+       `ANISPEED` -> `sprite+0xdc` and sets `sprite+0xd8 = 2`; also handles
+       `AMBI`, `Z`.
+     - ClickFunc `0x14012f120` image branches:
+       - `ED_IMAGE_SPRITES` `0x14013c290` -> calls `0x1400db8e0` (select sprite
+         / update pin).
+       - `ED_IMAGE_BACKGROUND` `0x14013c2b5` -> `xor qword [sprite+0x50], 1`
+         (toggle sprite flag bit 0; background flag).
+       - `ED_IMAGE_MIDGROUND` `0x14013c321` -> `xor qword [sprite+0x50], 2`
+         (bit 1; midground flag).
+       - `ED_IMAGE_TILE` `0x14013c38d` -> toggle `byte [sprite+0x70]`
+         (`m_tile`).
+       - `ED_IMAGE_ADJUST` `0x14013c3fe` -> toggle `byte [sprite+0x71]`
+         (`m_adjust`).
+       - `ED_IMAGE_RENDERMESH` `0x14013c46f` -> toggle `Body+0x8ec`
+         (render-mesh preview).
+       - `ED_IMAGE_MASK_MESH` `0x14013abea` -> toggle `Body+0x8f4`,
+         set `Body+0x8f0 = 0xff00ffff`.
+       - `ED_IMAGE_MASK_CLEAR` `0x14013ac2a` -> `Body_SetCreatureSprite(body,
+         NULL, 0.0f)` deletes/clears `Body+0x8b8`.
+       - `ED_IMAGE_IMAGES` `0x14013ac5d` (click in full list):
+         if `ED_IMAGE_MASK` is checked: gets clicked row's animation name and
+         calls `Body_SetCreatureSprite(body, name, 0.0f)` (assigns mask);
+         else: takes selected sprite from `ED_IMAGE_SPRITES` index `+0xee8`,
+         gets clicked row name from list data (`[r12+0xe70] + index*0x20`),
+         assigns it into `sprite+0x90` via `0x140017e20`, then `GUI::Load`.
+         The code path for switching an existing sprite's animation exists, so
+         the user-observed "locked after first choice" bug is in this
+         selection/index/refresh path -- needs live probe or further reading.
+       - `ED_IMAGE_MASK` itself has no ClickFunc compare; it is a toggle button
+         whose `isChecked` (`+0xc7d`) is read by CommitPropertyEdit, moveMapPin,
+         and the Images-click branch. `ED_IMAGE_MASK_MESH` text toggle proves
+         caption updates happen in `0x140146840`.
+     - `0x1400d3660` (moveMapPin): dragging `ED_IMAGE_PIN` on canvas moves the
+       active sprite (selected sprite, or mask sprite when `ED_IMAGE_MASK`
+       checked), converts pin screen pos through body transform, divides by
+       0.142857, writes `+0x58/+0x5c` and updates `ED_IMAGE_SHIFTX/SHIFTY`.
+   - What masks are (answer from code):
+     - `Body+0x8b8` is the Body's single "creature/mask" sprite slot (one
+       Sprite*, not a list). `Body_SetCreatureSprite 0x140051f90(body, name,
+       id)` deletes the old one, allocates a fresh `0x1a8` Sprite, sets its
+       animation name at `+0x90`, and stores it at `+0x8b8`; passing a null
+       name clears it. Engine renders bodies with `+0x8b8 != 0` or maskMesh
+       `+0x8f4 != 0` through the special list `0x143a51280`: P1 pass
+       `0x14030b9c0` draws `Hud_DrawSpriteAt(body+0x8b8)` if present, else the
+       body mesh (vtable `+0x248`) if `+0x8f4` set. (`hf_notes/
+       docs/findings/gui-render/native/n5-cursor-landing.md`.)
+     - In IMAGE tab: `SET MASK` toggles mask-edit mode; then choosing an
+       animation in the full list creates/assigns the single mask sprite, and
+       all capsule fields (stage/shift/scale/angle/opacity/etc.) apply to that
+       mask sprite instead of the selected normal sprite. `CLEAR MASK` destroys
+       it. `MESH MASK` toggles `Body+0x8f4` (`maskMesh`) and sets `Body+0x8f0`
+       to cyan `0xff00ffff`; when set and no mask sprite, the special pass
+       draws the body's mesh instead of a sprite (debug/preview mask mode).
+       `parts.seria` Sprite key `m_mask=0` (seen 253x) is a different Sprite
+       field, not this Body slot.
+
 4. SAVE/LOAD:
    - Saves only the bodies currently selected (makes saving feel useless for
      full ships; it is a partial-body save).
