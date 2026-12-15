@@ -360,6 +360,62 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
    - Separately, `Libraries/parts.seria` is rewritten on exit in extended mode
      (see above); the mod suppresses that while the transient session is active.
 
+### EDIT tool / PROPERTIES observations
+
+- `EDIT` is greyed out when no valid body/block is selected. With a valid
+  selection it opens the `EDIT OBJECT` tool window with tabs:
+  `PROPERTIES`, `IMAGE`, `SUB`, `GEOMETRY`, `COUPLINGS`
+  (identifiers `ED_OBJ_PROP`, `ED_OBJ_IMAGE`, `ED_OBJ_SUB`, `ED_OBJ_MESH`,
+  `ED_OBJ_SLOTS`).
+- All tool windows/tabs can be moved around by dragging: `MAIN TOOLS`, the
+  `EDIT OBJECT` tab row, `CREATE`, `EDIT`, `SAVE/LOAD`, and the per-tool tabs.
+- `PROPERTIES` window (`EDIT PROPERTIES` / `ED_PROP_PANEL`) layout seen:
+  - Top row: 12 collision-layer buttons `1..12` (`ED_PROP_LAYER1..12`).
+    Collision semantics: a block with layers 5+6 collides with blocks that
+    have layer 5 OR 6 OR both (bitmask-style overlap). Needs a localisable
+    label/string with glossary logic support (currently bare "1".."12").
+  - Buttons: `L. THRUST`, `R. THRUST`, `LEG`, `CANNON #1`, `CANNON #2`,
+    `MISSILE`, `EVAC` (keys `ED_PROP_LEFTTHRUST`, `ED_PROP_RIGHTTHRUST`,
+    `ED_PROP_LEG`, `ED_PROP_CANNON_01`, `ED_PROP_CANNON_02`,
+    `ED_PROP_MISSILE`, `ED_PROP_EVAC`). **Presumed** spasmcodes (unverified,
+    nobody checked).
+  - Text/number fields seen on `MDL_AMMO`:
+    `NAME` = "AMMO" (key `ED_PROP_NAME`), `ID` = `MDL_AMMO` (`ED_PROP_OID`,
+    equals `m_oid`), `SHIPNAME` empty, `COUNT` = 1 (current stack amount; gets
+    set to 999 after exiting editor), `DESC.` empty, `ICON` = `MDL_AMMO`.
+    `PRICE` = 500, `DENSITY` = 2300 kg/m3, `BRIGHTNESS` = 0,
+    `RESOURCE` = 40, `HEALTH` = 20, `LOCK` button, `EXPLOSIVE` = 75,
+    `RADIUS` blank. `AMMO` 0, `TYPE` 0, `LOAD` 0, `TIME` 0, `ARMOR` 1,
+    `RATE` 0, `POWER` 0, `NEED` 800, `PRI` 0, `AMMOBOX` 1, `NEED` 0,
+    `PRI` 0, `FUEL` 0, `NEED` 0, `BURN HP` 10, `IGNITE` 300, `HEAT` 3,
+    `THRUST` 0, `AT` 0, `LEGFORCE` 0, `ROTATION` 3, `GAME LOGIC` 0 + `ON`
+    button, `ROT. ANGLE` 1, `STAGE` 5, `ED.LOGIC` blank, `Z` 1,
+    `SCALE X` 1, `SCALE Y` 1, `FLOOR` 0 + `ON`/`AUX`/`SUP`/`EXT`,
+    `TILE TYPE` 0, `SCRIPT` 0.
+- **OL.seria vs parts.seria:** extended editor cannot edit `OL.seria` at all;
+  it can only edit `parts.seria`. `PROPERTIES` displays OL.seria-derived stats
+  (price, resource, weapon/armor/power/etc. fields) but edits to them cannot be
+  written back / do not affect OL.seria. Need to map exactly which fields in
+  the panel belong to parts.seria (Body) and which belong to OL.seria (part
+  stats) before building a UI that claims to edit them.
+- Semantics/legacy fields:
+  - `NAME` is unused in gameplay; it appears only in `parts.seria`, ship
+    `.seria` blueprints, and in extended editor.
+  - `SHIPNAME` and `DESC.` are likely derelict functions from when the extended
+    editor was the main developer tool for making the game.
+  - `ID` is `m_oid`; `COUNT` is current stack amount (reset to 999 on exit).
+- UI defects visible in the PROPERTIES tab:
+  - Some stats spill out of the bottom of the panel (panel too short for all
+    rows; e.g. `TILE TYPE`/`SCRIPT` sit outside the frame).
+  - Labels/buttons overlap or clip (`L. THRUST`, `R. THRUST`, `LEG`,
+    `CANNON #1`), text inputs are tiny; needs re-organising/regrouping rather
+    than just stretching.
+  - A separate regular-editor-style part card appears at bottom-left in the
+    same screenshot (NO IMAGE, Russian part title/description/price, warning
+    "МОДУЛЬ НЕ ПРИСОЕДИНЕН К КОРАБЛЮ."), while the legacy PROPERTIES window
+    shows `MDL_AMMO` values; likely another piece of regular editor GUI
+    leaking into extended editor.
+
 ## Direction already discussed (UI refit, not rewrite)
 
 - Recommendation: keep legacy editing backend (ClickFunc/ED_* handlers, Body
