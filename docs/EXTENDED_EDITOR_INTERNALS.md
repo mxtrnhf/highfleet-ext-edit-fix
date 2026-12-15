@@ -623,6 +623,11 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
      slave; both circles = both master and slave. Maps to slot bitmask
      `0x200000` = M, `0x400000` = S (`hf_notes/hf_graphics/
      click-func-analysis.md`).
+   - Quirk: slots that are neither slave nor master (neither bit set) render
+     in the world as BOTH slave+master (both circles) rather than empty.
+     User verdict: `slave=yes + master=yes` seems equivalent to
+     `slave=no + master=no` (add to coupling-type research: how the engine
+     treats 00 vs 11 M/S bits).
    - Coupling type buttons 1..12: completely incomprehensible/left to
      speculation. Only known rule: the game checks whether a master slot has
      ALL coupling types a slave slot has (master type bitmask must be a
@@ -633,11 +638,16 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
      "Open research: coupling types".
 
 4. SAVE/LOAD:
-   - Saves only the bodies currently selected (makes saving feel useless for
-     full ships; it is a partial-body save).
+   - Menu lists all designs. Saves only the bodies currently selected (makes
+     saving feel useless for full ships; it is a partial-body save).
+   - To save a design you must select the whole ship with the hold-LMB
+     selection box. Without a selection-box-selected ship, the game probably
+     saves nothing or outright crashes (user never tried it).
    - Loading designs from `Objects/Designs` crashes the game.
    - Loading designs from `Ships` works correctly.
-   - Design availability is decided through campaign profile 1.
+   - Design availability is decided by the `profile_1` save slot: if
+     `profile_1` has not unlocked a design, that design does not appear in the
+     list.
 5. Ship loaded screen:
    - A small walker-like craft (legs visible) spawns around world origin;
      Russian ship stats panel appears to its left (ТЯГА/ВЕС, СКОРОСТЬ,
