@@ -556,6 +556,43 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
      explanation for non-experienced players (and ideally the relative-position
      issue fixed/documented in UI).
 
+3d. GEOMETRY tab (`EDIT GEOMETRY` = `ED_OBJ_MESH`/`ED_MESH_PANEL`):
+   - Controls the selected block's polygon mesh. Screenshot panel: slider rows
+     `WIDTH`/`HEIGHT` (`1. blocks`) + `CREATE MODUL`
+     (`ED_MESH_MODUL_WIDTH/HEIGHT`, `ED_MESH_MODUL`); text fields `WIDTH`/`HEIGHT`
+     (`px`) + `CREATE BOX` (`ED_MESH_BOX_WIDTH/HEIGHT`, `ED_MESH_BOX`); `RADIUS`
+     (`px`) + `POINTS` slider + `CREATE CIRCLE`
+     (`ED_MESH_CIRCLE_RADIUS/POINTS`, `ED_MESH_CIRCLE`). All left-side controls
+     work fine. (Known edge case: for planes, width and height are swapped;
+     bizarre/esoteric enough to ignore.)
+   - Direct mesh editing: left-clicking any empty canvas space adds a new mesh
+     point, up to 8. Existing mesh points are tiny orange crosshair squares;
+     thin red lines connect them along the polygon outline (screenshot shows a
+     trapezoid with one dragged point and corner points). Mesh points can be
+     dragged.
+   - Concavity: a mesh point being "concave" relative to neighbouring points is
+     fine (outer angle > 180 deg), but concave mesh points are impossible
+     (inner angle > 180 deg). Fixing this would likely need rewriting critical
+     functions; user does not advocate it for such a minor fix.
+   - Tab is generally comprehensible; needs extra explanation in the planned
+     extended-editor manual.
+   - >8 points weirdness (half-supported):
+     - Empty-space LMB cannot add above 8 mesh points.
+     - But `CREATE CIRCLE` with `POINTS = 16` creates a 16-point circle mesh
+       (`RADIUS 100 px`, 16 orange points around the block; screenshot).
+     - Exiting the GEOMETRY tab back to normal view shows only half the mesh
+       (white outline renders only part of the 16-point polygon); however when
+       grabbing the body into the cursor, a blue mesh outline shows the full 16
+       points (weirdly, that blue outline was apparently never visible in the
+       regular editor).
+     - The game still treats the mesh as having 8 mesh points.
+   - Code refs: `Editor_GenerateMesh 0x1402016d0` (hf_notes
+     `click-func-analysis.md`): MODUL `a*0.707*3.571425-0.05`, BOX
+     `a*0.707/7`, CIRCLE `a*0.5/7` with `(int)b` vertices, then
+     `handleBodyMesh_`. TODO: find the 8-point limit / truncation site and why
+     the cursor blue outline holds all 16 points while normal render/gameplay
+     treats it as 8.
+
 4. SAVE/LOAD:
    - Saves only the bodies currently selected (makes saving feel useless for
      full ships; it is a partial-body save).
