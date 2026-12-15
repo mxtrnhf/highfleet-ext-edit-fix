@@ -525,6 +525,19 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
        draws the body's mesh instead of a sprite (debug/preview mask mode).
        `parts.seria` Sprite key `m_mask=0` (seen 253x) is a different Sprite
        field, not this Body slot.
+     - Persistence: Body serialization keys include `m_mask` (string at
+       `0x140352e54`, refs in Body_SerializeHeader `0x14004f01a` at
+       `0x14004f291`) and `m_mask_mesh` (string at `0x140352f10`, ref at
+       `0x14004f6b9`). `bodySecondaryInit 0x140025240` parses `m_mask` at
+       `0x1400254fd..0x14002552e` into `Body+0x8b8` (sprite from animation name
+       via `0x140192250`) and `m_mask_mesh` at `0x1400259ac..` into `Body+0x8f4`
+       (bool, value `"true"` = dword `0x65757274`). So masks are real persisted
+       Body fields (`Body.m_mask` = single creature/mask sprite animation,
+       `Body.m_mask_mesh` = bool), NOT debug-only fields; normal vanilla parts
+       leave them unset, so in the extended editor they look like a preview
+       helper for authoring the single-sprite render path. `MESH MASK` is the
+       preview-style toggle (mesh drawn through the special pass instead of a
+       sprite).
 
 4. SAVE/LOAD:
    - Saves only the bodies currently selected (makes saving feel useless for
