@@ -289,10 +289,35 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
    - Clicking `CREATE` opens `LIBRARY` panel under main tools: old
      cargo/inventory-style grid of part icons with `999` counts; names are
      Russian (e.g. "БОЛЬШОЙ БРОНЕЭЛЕМЕНТ", "УК-225", "АК-100", etc.), many
-     rows/columns.
+     rows/columns. It is the entire `parts.seria` library dumped into one flat
+     scrollable grid (scroll bar on the right side).
+   - Contents are a chaotic mix: hull/corridor/bridge/armor parts, cannons,
+     engines, landing legs, cranes, radio/tower parts, city-only stuff (Khiva
+     reactor core, unused mountain/city parts), etc. Everything from
+     `Libraries/parts.seria` is in one list, no sub-menus.
    - With `MDL_AMMO_02` held on cursor (top-right QoL line
      `holding: MDL_AMMO_02 floor=0 type=0x0 (manual)`), the item renders at the
      cursor, yet `ITEM_UNDEF` remains unchanged.
+
+### Library menu split (desired UI change, not built yet)
+
+- Long-term: split the one giant `LIBRARY` palette into sub-menus/categories.
+  Mixing city parts (Khiva reactor core, unused mountain parts, cranes) with
+  hull parts and cannons is bad UX for players/non-seasoned modders, even if
+  one flat list is convenient for experienced modders.
+- Possible grouping keys discussed:
+  - `m_category`: unlikely to be sufficient.
+  - explicit `m_oid` lists: likely the reliable route, but every part must not
+    have to be hand-written into a text config.
+- Desired authoring flow: configure the sub-menu membership from inside the
+  editor itself (or an editor-assisted export), rather than painstakingly
+  editing a text file/config for every `m_oid`. Keep vanilla-editor
+  compatibility/generality in mind (parts added by ShipworksExtended etc.).
+- TODO: inspect how `Libraries/parts.seria` stores `m_category`/part groups and
+  how the legacy `0x1400d0ac0` palette / hardcoded `EDITOR_LIBRARY_*` lists
+  relate to the flat library grid; decide where the split metadata should live
+  (mod config vs level/editor data) and how `ED_LIBRARY_INV`/palette building
+  is driven.
 3. EDIT / selection:
    - `EDIT` is greyed until a body is selected.
    - Selecting: hold LMB and drag a selection box, OR Shift+LMB.
