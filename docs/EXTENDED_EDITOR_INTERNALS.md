@@ -539,6 +539,23 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
        preview-style toggle (mesh drawn through the special pass instead of a
        sprite).
 
+3c. SUB tab (`EDIT SUB`, screenshot + user notes):
+   - Panel shows `ADD` button (`ED_SUB_ADD`) on the left and a vertical list of
+     saved child-part rows (`ED_SUB_LIST`) with a scrollbar on the right
+     (`ED_SUB_LIST` handled by ClickFunc_ListMiniDispatch `0x1401404b0` for row
+     removal; `ED_SUB_ADD` in ClickFunc `0x14013ad9e` calls `0x1400dc300(9)` to
+     enter the "pick a part" state).
+   - Workflow: click `ADD`, then double-click any other part in the world; that
+     part is saved as a child/attached part of the current object.
+   - Coordinate bug/behavior: the child's position is NOT saved relative to the
+     parent. It is saved relative to the editor's world origin `(0,0)`. If the
+     parent object is at `(100,200)` and the child was at `(0,0)` when saved
+     into it, the child will spawn at `(0,0)` in world space -> inside/overlapping
+     the parent object.
+   - User verdict: the tab works fine functionally; it just needs an
+     explanation for non-experienced players (and ideally the relative-position
+     issue fixed/documented in UI).
+
 4. SAVE/LOAD:
    - Saves only the bodies currently selected (makes saving feel useless for
      full ships; it is a partial-body save).
