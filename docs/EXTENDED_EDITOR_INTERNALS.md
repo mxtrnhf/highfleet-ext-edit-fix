@@ -5,13 +5,14 @@ Purpose: dense notes for future LLM sessions working on the Extended Editor
 Write for agent comprehension, not for humans. Append findings as they are verified;
 do not delete older entries unless plainly wrong (append a correction instead).
 
-> **HIGH-PRIORITY OPEN RESEARCH TASK (requested by user): coupling types
-> `ED_SLOTS_TYPE1..12`.** User begs the next chat (or this one) to do proper
-> research on what all the coupling kinds actually do — "probably an untapped
-> goldmine". Do not leave this uninvestigated: find what each of types 1..12
-> gates/permits in the engine, not just the master/slave superset rule. See
-> "Open research: coupling types" at the end of this file for known facts and
-> leads.
+> **Coupling types `ED_SLOTS_TYPE1..12` — research done 2026-12-15.** See
+> "Coupling types resolved" at the end of this file for the bit semantics,
+> preset mapping, vanilla `parts.seria` mask inventory and the functions that
+> test each bit. Short version: 12 bits are compatibility tokens; T1/T2/T3/T7/
+> T8/T9/T10/T11 additionally trigger engine behaviour (breakup graph, rigid
+> frame vs joint, side faces, motor/hinge joints, snap classes); T4/T5/T6/T12
+> are only compatibility keys so far. Open sub-questions (bit-exact proof for
+> T4/T5/T6/T12, in-game probes) are listed there.
 
 Image addresses are base `0x140000000` (1.163 steamless/unpacked image
 `163 Highfleet/Highfleetcracked.exe`, verified against the running game's
@@ -843,3 +844,192 @@ Research leads / task list:
    (`is_master`), and what a "both master and slave" slot means at runtime.
 5. Write results into this section (and optionally hf_notes if it is general
    engine knowledge).
+
+## Coupling types resolved (2026-12-15, static analysis + vanilla data)
+
+Correction to offsets above: the **runtime `Slot` record** (`0xc0` bytes, allocated by
+`Editor_CreateSlotEntry 0x14001bca0`, ctor `NamedLinkRecord_Construct 0x1402db9f0`) stores
+`m_type` at **`slot+0xb8`** (qword). `slot+0x80` is `m_bind` (uint = intersection of both
+endpoint masks cached at pair time), `+0x84` = `is_master` byte, `+0x85` = `is_slave` byte,
+`+0x48/+0x4c` = local pos, `+0x58/+0x60` = `m_block` link (node/id), `+0x70/+0x78` =
+`m_master` link (node/id = owning Body), craftOid name string at `+0x90` (written by
+`Body_AssignAircraftSlots 0x140051580`), aircraft direction byte at `+0xb0`.
+The `+0xc00` bitmask is the **editor GUI pin's** `guiI1` (`GUI::guiI1`), i.e. `m_type |
+(M?0x200000:0) | (S?0x400000:0)`; `Editor_CreateSlotPinElements 0x1400dbf60` copies
+`[slot+0xb8]` (32-bit) into `guiI1 [+0xc00]` and ORs `0x200000` if `+0x84`, `0x400000` if
+`+0x85`; `Editor_RebuildSlotPins 0x1400d3dd0` reverses it (`id = guiI1 & 0xfffff`,
+`master = bit21`, `slave = bit22`). `ClickFunc` `ED_SLOTS_TYPE1..12` branches at
+`0x14013c4a5..0x14013cd43` XOR bit `1<<(n-1)` of `[pin+0xc00]`; `ED_SLOTS_TYPE_M`/`_S`
+at `0x14013cc30`/`0x14013ccd0` XOR `0x200000`/`0x400000`; then `Editor_RebuildSlotPins`.
+`Editor_CreateSlotEntry` also ORs the type mask into `Body+0x368` (OR of all its slots'
+`m_type`; cleared in `Body_ClearSlots 0x140049f30`). `Body_DeepCopyFields 0x140017e70`
+copies slots and `Body+0x368` (`0x140018629/669/6c6`).
+
+### Bit meanings (bit n of `m_type` = `ED_SLOTS_TYPE(n+1)`, value `1<<n`)
+
+| Button | Value | Observed role / dedicated readers |
+|---|---|---|
+| TYPE1 | `0x1` | **Structural / breakable-weld token.** Present in every ferma/hull/module structural mask; absent from rotating mounts/legs/craft. `BreakUpFrame 0x14011d3e0` follows slot occupants in its break-up connectivity flood fill only through `slot.m_type & 1` (and if `&2` also set, requires `slot.m_bind & 0x40`). `Frame_DrawRuptureSprites 0x14011be00` scans slots with occupant and `m_type & 1` to build rupture links. `CreateFrameFragments 0x14011c1a0` / `Frame_BreakingRemove 0x14011c690` detach sibling links when `slot.m_bind & 1`. |
+| TYPE2 | `0x2` | **Joint (non-rigid) token.** In `Body_TryAttachBodies 0x1402dbb20`: if BOTH touching slots have `m_type & 2`, bodies stay separate and get a physics `Joint` (see T8/T9); if either lacks `&2`, bodies are welded into/under a `Frame` (rigid hull group). `BreakUpFrame` excludes T2 links from structural groups unless `m_bind & 0x40` (T7 in both). `CreateFrameFragments 0x14011c1a0`: when a group is a single part, any occupant on a slot with `m_bind & 2` is detached and re-added to world. `Body_PickUpForDrag 0x140185ff0` (`0x1401863f1`): for each occupied slot, detaches occupant if `m_type & 2` OR `Part_IsFuelOrAmmoContainer(occupant)`; otherwise leaves it. |
+| TYPE3 | `0x4` | **Side / outward-face edge connector.** Present on generated border half-slots `id 5` (all sides of FERMA/ROTOR/MODUL presets, all BUILDING perimeter) and vanilla `0x805` craft/deck slots. Used by side-adjacency/elevation code: `Body_CollectNeighbourParts 0x140053df0`, `Body_FindSideNeighbourAtStep 0x140054040`, `Frame_CollectEdgeBodies 0x1400475a0`, `Ship_UpdatePartElevation 0x140256acb` (4 sites), `Part_ApplySideBackdrops 0x140269fe0`. Also one of `Frame_ClassifyPartMix` groups (class 1-3). |
+| TYPE4 | `0x8` | **Compatibility token only** (no dedicated reader found). Present in `0x449`/`0x649`/`0x18a`/`0x19a`/`0x8a`/`0x10a`/`0x11a`/`0xca`/`0x49` etc. Distinguishes mount/footprint families together with T5/T6 (`Editor_GenerateSlots` swaps T4↔T5 for 1x1 vs multi-cell ROTATION and adds T5 on odd/4th grid corners). |
+| TYPE5 | `0x10` | **Compatibility token only.** Alternative to T4/T6 (`0x451`, `0x92`, `0x19a`, `0x112`, `0x11a`, `0x211`, `0x251`, `0x7d3`, `0xd4`). |
+| TYPE6 | `0x20` | **Compatibility token only.** Alternative to T4/T5 (`0xa2` engine_01/cannon_305, `0x461` engine_02, `0x7e3` ferma 4x4). |
+| TYPE7 | `0x40` | Mostly compatibility token (on `0x449`, `0x451`, `0x461`, `0x49`, `0xca`, `0x649`, `0x7d3`, `0x7e3`, `0x251`) **plus** special in break-up: `BreakUpFrame` accepts a T2 occupant into the connected group if `slot.m_bind & 0x40` (`0x14011d6a4`; `m_bind` = intersection computed at bind time in `Body_TryPairWith 0x1402dca50` / `Body_TryAttachBodies 0x1402dc244`). So T7+T2 on both endpoints = "joint that still counts as structurally connected" for frame breakup. |
+| TYPE8 | `0x80` | **Motor / rotating-mount token.** Both endpoints T2: if both have T8 (and not both T9) `Body_TryAttachBodies` creates a motorised revolute `Joint` (`Joint_ConstructorWithNodes 0x140192c10` then sets `joint+0x104=1` motorEnable, `joint+0x108=100.0f` motorTorque, motorSpeed 0; attached via `Body_AttachJoint 0x14027fb50`). Vanilla uses it on cannons/engines/protector/RSZO (`0x92`, `0xa2`) and generic multi-mount slots on 2x2/4x4 hull (`0x7d3`, `0x7e3`). `Creature_ResetToDesign 0x14020ec4a` uses first occupied slot with T8 as pivot offset when resetting a part's angle/position. `Frame_ClassifyPartMix 0x140047e90`: T8 present → class 5 (or 3 with T3); `Frame_BuildLinkList 0x1400458c0` class 5 snap path filters candidates by T8. `Editor_RebuildGlobalLinkLists 0x14018c320` picks link-builder by class. |
+| TYPE9 | `0x100` | **Hinge / angle-limited rotor token.** Both endpoints T2 AND both have T9 (`bt rcx,8`/`bt rdx,8` at `0x1402dbc4a/55`): `Body_TryAttachBodies` creates a revolute `Joint` and sets `angleEnable=1`, `cw`, `angleReference = angle2-angle1`, `angleMin/angleMax` from wrapped relative angle, then a second distance `Joint` (`length=lengthMax=distance`). T9 takes precedence over T8 (checked first). Vanilla legs (`0x10a=LEG_01`, `0x112=LEG_02..04/walkers`, `0x11a` master leg slots) use T9 without T8. `Frame_ClassifyPartMix`: `(m_type & 0x100) && !(m_type & 0x80)` → class 6 (checked before all others; vanilla legs); `Frame_BuildLinkList` class 6 snap path filters by T9. |
+| TYPE10 | `0x200` | **Compatibility token + snap-class 4 marker.** `Frame_ClassifyPartMix` treats `m_type & 0x600` (T10 or T11) as `bVar5`; if no T3/T8 → class 4 (if T3 → class 2). `Frame_BuildLinkList` class 4 (`bt 9` / `bt 0xa` at `0x140045a0b/0a12`) filters both held and candidate slots to T10|T11 and requires candidate mask ⊇ held mask. Vanilla: `0x7d3`/`0x7e3` (multi-mount hull slot), `0x649` (2x2 hull grid), `0x251`/`0x211` (generator/quarters/TEST_RADAR). |
+| TYPE11 | `0x400` | Compatibility token + snap-class 4 marker (same `0x600` group); in `0x449`, `0x451`, `0x461`, `0x649`, `0x7d3`, `0x7e3` (not in `0xca`, `0x49`, `0x251`). |
+| TYPE12 | `0x800` | **Compatibility token only** (no dedicated bit test found). Only in vanilla `0x805` (`2053`) = T1,T3,T12 on `CRAFT_LA29/MB110/MB111/T7` and `MDL_DECK_01` — separates aircraft/deck couplings from normal hull couplings. Editor presets never generate it. |
+
+Each of T4/T5/T6/T12 is set/cleared by the type buttons and participates only in the
+generic matching rules below; no `test/and/bt` on those bits was found in the unpacked
+1.163 image (checked by taint-tracking every `[reg+0xb8]` load across all 5.7k functions).
+Treat "compatibility token only" as static-analysis fact, not yet play-probed.
+
+### Generic matching rules (three different tests in three contexts)
+
+1. **Intersection** (runtime attach): `Body_TryAttachBodies 0x1402dbb20` requires
+   `(slotA.m_type & slotB.m_type) != 0` (`test rdx,rcx` at `0x1402dbbaa`), else rejects.
+   `Body_LinkAdjacentParts 0x140053110` (Body vtable +0x220 free-slot linker) same test
+   (`0x140053248/24f`) plus flags, then `Body_TryPairWith 0x1402dca50` re-tests intersection
+   and stores `(uint)(A.m_type & B.m_type)` into both `slot+0x80` (`m_bind`).
+   `Body_TryPairWith` also requires both slot's owning bodies (`slot+0x70`) non-null.
+2. **Superset** (editor snapping / drag merge): `Editor_MergeBodiesAtCursor 0x1400c12a0`
+   (`0x1400c1667..679`): target/world slot `r12` must satisfy
+   `(r12.m_type & r14.m_type) == r14.m_type` (target ⊇ selected/moved slot). Same pattern
+   in `Body_CheckAllPartsWithinRange 0x1400c0e50` (`0x1400c10f0..101`), `Frame_BuildLinkList`
+   (`0x140045ca0`, `0x140045e2c`, `0x140046250`, `0x140046426`), `Frame_FindSnapCandidates
+   0x1400465d0` (`0x1400467b2`), and `Hud_DrawSlotPinsForChildren 0x14004e0d0`
+   (`0x14004e184`: pin highlighted if its `m_type` is superset of a collected required mask;
+   `Editor_MergeBodiesAtCursor` fills the unique required-mask vector at `0x1403ef450` from
+   selected frames'/bodies' non-master-only slots' `m_type` at `0x1400c13f2..14aa`).
+3. **M/S flag incompatibility** (all pair matchers: `Body_LinkAdjacentParts`,
+   `Editor_MergeBodiesAtCursor`, `Frame_FindSnapCandidates`, `Frame_BuildLinkList`): with
+   `M=is_master(+0x84)`, `S=is_slave(+0x85)`:
+   - `11` or `00`: accepts any partner (wildcard);
+   - `10` (master-only): partner must have `S=1`;
+   - `01` (slave-only): partner must have `M=1`.
+   This is why `00` behaves like `11` in play; `Editor_CreateSlotPinElements` displays both
+   `00` and `11` as `"slot_pin"` (both circles) — `00` is intentional wildcard, not a bug
+   (but it makes the UI misleading). Serializer note: `Slot_SerializeToStream 0x1402dd440`
+   writes `is_master`/`is_slave` only when the byte != 1, writing `false` when 0; so an
+   **omitted key means true**, not false! Vanilla 1.163 `Libraries/parts.seria` has 417
+   slots: `(M,S)` = 242×(1,1) [keys omitted], 102×(1,0) [`is_slave=false`], 73×(0,1)
+   [`is_master=false`]; no `(0,0)` slots in vanilla.
+
+### `Body_TryAttachBodies 0x1402dbb20` exact decision tree (Slot* args, not Body*)
+
+Confirmed operands are two `Slot*` (`+0x58` occupant link must be null, `Body_IsMountedOrPaired
+0x1402dd230` false, `+0xb8` masks intersect, owners `slot+0x70` non-null, owner bodies'
+`+0xb8` owner pointers not both set → reject if both set):
+- `m1 & 2` and `m2 & 2` both set:
+  - both `& 0x100` (T9): hinge joint (angle-limited) + distance joint pair; else
+  - both `& 0x80` (T8): motor joint (motorEnable=1, torque=100, speed=0); else
+  - no joint created (falls through to pairing/bind only);
+  - then if both slots free/unpaired/masks intersect/master non-null: `SetLink`+copy
+    intersection into `m_bind (+0x80)` on both slots (`0x1402dc219..269`).
+- either lacks `m1 & 2` / `m2 & 2`: create/reuse a `Frame` (`New(0xa58)`,
+  `Frame_Constructor`, vtable `&vftable_Frame`, class code `0x1f`), reparent the two bodies
+  under it (via `Body+0x88` master frame if already one; the `Editor_AttachPartToBody`
+  caller special-cases `MDL_FERMA2X2_01` + `MDL_FIGHTER_01` setting `+0x38` flag `0x6801`),
+  then same pairing/bind block.
+- Joint setup addresses: `Joint_ConstructorWithNodes 0x140192c10`,
+  `Body_AttachJoint 0x14027fb50`, motor fields `joint+0x104` (byte/flag) / `+0x108` (float).
+- Callers (`get_function_callers`): `Creature_CreateAndAttachBody 0x1401b5140`,
+  `Creature_FinalizeNewCreature 0x1401b5e60`, `Editor_AttachPartToBody 0x1400c0b40`,
+  `PartGroup_AttachMatchingUnlinkedBody 0x140061bb0`, `Shipworks_BuildAutoRepairSteps 0x14021cf40`
+  (calls at `0x14021d887`). So this single function is the part-attach path for design load,
+  campaign ship create/repair, shipworks auto-repair and editor placement.
+
+`Body_PickUpForDrag 0x140185ff0` also reads `m_type & 2` (byte bit1) at `0x1401863f1`
+to decide which occupants detach with the dragged body.
+
+### `Editor_GenerateSlots 0x14020c010` — presets (`category`, ClickFunc mapping)
+
+ClickFunc mapping at `0x14013b01d` (shared call): FERMA=0, ROTOR=1, MODUL=2, ROTATION=3,
+BUILDING=4 (`0x14013b00e` xor edx=0; `0x14013b0a6` edx=1; `0x14013b122` edx=2;
+`0x14013b19e` edx=3; BUILDING at `0x14013b1a8`..). WIDTH/HEIGHT read from
+`ED_SLOTS_MODUL_WIDTH/HEIGHT` via `0x1401a9170` (`cvttss2si` int), grid unit
+`U = 3.571425` (=25/7), half `U/2 = 1.7857125`, `2U = 7.14285`, corner offset `3U = 5.3571377`.
+It first `Body_ClearSlots`; categories 2 (MODUL) sets `body.meta |= 0x20000000000`, all
+other categories clear that bit. Calls `Editor_CreateSlotEntry(body,x,y,id,master,slave)`
+(19 call sites). Categories:
+
+- **FERMA (0)** — width×height grid, cell center `((i+0.5)*U - W*U/2, (j+0.5)*U - H*U/2)`:
+  - each cell: `id=0x449` (T1,T4,T7,T11) `(M=1,S=0)`;
+  - outer border per cell side: `id=5` (T1,T3) `(M=1,S=1)` at `x∓U/2` / `y∓U/2`;
+  - cells with x odd AND y odd (`(x%2)==1 && (y%2)==1` tracking capped counters): extra
+    `id=0x451` (T1,T5,T7,T11) `(M=1,S=0)` at `(cx-U/2, cy-U/2)`;
+  - cells where `x%4==3 && y%4==3`: extra `id=0x451` `(M=1,S=0)` at `(cx-3U/2, cy-3U/2)`.
+- **ROTOR (1)** — same grid/positions/flags as FERMA but cell `id=0x18a`
+  (T2,T4,T8,T9) and corner `id=0x19a` (T2,T4,T5,T8,T9); border `id=5` `(1,1)`.
+- **MODUL (2)** — same grid/positions as FERMA but every grid/corner slot is **slave-only**:
+  cell `id=0x449` `(M=0,S=1)`, odd corner `id=0x451` `(M=0,S=1)`; border `id=5` `(1,1)`;
+  sets `body.meta |= 0x20000000000`.
+- **ROTATION (3)** — one slave-only slot at body center: `id=0x8a` (T2,T4,T8) if
+  `width<=1 && height<=1`, else `id=0x92` (T2,T5,T8); flags `(M=0,S=1)`. No border slots.
+- **BUILDING (4)** — perimeter only, `id=5` (T1,T3) `(M=1,S=1)`: top/bottom at
+  `(cx, cy∓H*U)`; left/right at `(cx∓W*U, cy-H*U/2 + 2*i*U)` for `i=0..height-1`.
+  No center/grid slots.
+
+After generate, ClickFunc calls `0x1400ddbd0` then `Editor_CreateSlotPinElements 0x1400dbf60`
+to rebuild `ED_SLOT_PIN` GUI elements (skinned `gui_std`, `slot_pin` / `slot_pin_master` /
+`slot_pin_slave` sprite backgrounds, stored in vector `0x1403ef3e8`).
+
+### Vanilla 1.163 `Libraries/parts.seria` slot mask inventory (corrected)
+
+Actual type-mask values (decimal = hex = bit list; flags `(M,S)` default true/true if key
+omitted):
+- `1`=0x1 T1; `5`=0x5 T1,T3; `73`=0x49 T1,T4,T7; `146`=0x92 T2,T5,T8; `162`=0xa2
+  T2,T6,T8; `202`=0xca T2,T4,T7,T8; `212`=0xd4 T3,T5,T7,T8; `266`=0x10a T2,T4,T9;
+  `274`=0x112 T2,T5,T9; `282`=0x11a T2,T4,T5,T9; `529`=0x211 T1,T5,T10; `593`=0x251
+  T1,T5,T7,T10; `1097`=0x449 T1,T4,T7,T11; `1105`=0x451 T1,T5,T7,T11; `1121`=0x461
+  T1,T6,T7,T11; `1609`=0x649 T1,T4,T7,T10,T11; `2003`=0x7d3 T1,T2,T5,T7,T8,T9,T10,T11;
+  `2019`=0x7e3 T1,T2,T6,T7,T8,T9,T10,T11; `2053`=0x805 T1,T3,T12.
+- Role correlation:
+  - FERMA/HARD 1x1/2x1 hull: master-only `0x449` grid + border `5`; FERMA/HARD 2x2:
+    master-only `0x649` ×3-4 + one `0x7d3` + border `5`; FERMA 4x4: one `0x7e3` + 16×`5`.
+    `0x7d3`/`0x7e3` are the universal multi-mount slots that accept engines/cannons/legs.
+  - Cannons/engines 01,03,04, PROTECTOR, RSZO: slave `0x92`; cannon 305/engine 01: `0xa2`.
+    Engine_02: `0x461`; engine_05: `0x451` (both slave-only).
+  - Most modules (ammo, missiles, fuel, FSS, crew, jammer, EVAC, TORPEDO, KAZ, flares):
+    slave-only `0x449` or `0x451` (fuel_03, ammo_02, nukes use `0x451`); fuel_02 & decks
+    use border `5` `(1,1)` only; generator/quarters uses `0x251`; `0x449` also master on
+    small ferma/hard; `0x1105` also master on `MDL_LCARGO_01`.
+  - Legs: LEG_01 has 2× master `0x10a` (M=1,S=0) + 1× slave `0x10a` (M=0,S=1);
+    LEG_02-04/walkers have 2× master `0x11a` + 1× slave `0x112`; `MDL_WHEEL_01` has
+    1× slave `0x11a`.
+  - `MDL_BLOCK2X1` mixes `1`, `0xca`, `0xd4`; `MDL_DESTILLER_01` `0x49` slave; craft
+    `CRAFT_LA29/MB110/MB111/T7` and `MDL_DECK_01` use `0x805` both; `MDL_RAILING_*` `1` both.
+- Full per-OID dump is reproducible: parse `Libraries/parts.seria` Bodies -> `m_oid` and
+  child Slot blocks (`m_type`, `is_master`/`is_slave` with omitted=true). Scripts used
+  in chat were throwaways in `%TEMP%`.
+
+### Notes / remaining open sub-questions
+
+- The 12 "types" are not 12 independent named features; they are 12 compatibility bits.
+  Engine-specialised ones: T1 structural/breakup, T2 joint-vs-frame, T3 side/edge face,
+  T7 keep-connected-on-breakup (via `m_bind`), T8 motor joint, T9 hinge joint, T10/T11
+  snap class 4 grouping. T4/T5/T6/T12 only gate compatibility (so far).
+- `m_bind (+0x80)` is written to both slots by `Body_TryPairWith`/`Body_TryAttachBodies`
+  as `(uint)(A.m_type & B.m_type)`; serialized as `m_bind` when nonzero. Readers found:
+  `BreakUpFrame` (`&0x40`, and T1 path), `CreateFrameFragments` (`&2`),
+  `Frame_BreakingRemove` (`&1`).
+- `Body_TryAttachBodies` reject check at `0x1402dbbd7`: if BOTH owning Bodies have
+  `Body+0xb8 != 0` it rejects; `Body+0xb8` is listed in hf_notes as owner pointer, check
+  what it really means before relying on that branch (is it an "already owned by another
+  entity" guard?).
+- Not yet verified in play: single-bit ext-ed probes (two 1x1 blocks, each type bit alone
+  and paired with M/S) to confirm static findings: expected `T2 alone` no joint (falls
+  through), `T2+T8` motor joint, `T2+T9` hinge, no T2 on either -> rigid Frame weld,
+  T3 side behaviour, T7 breakup effect. Also confirm whether `00` M/S saves/loads as
+  `is_master=false,is_slave=false` and behaves identically to `11`.
+- Whether T4/T5/T6/T12 have indirect readers via table/data (e.g. editor highlight filters
+  or save-backed compatibility somewhere) was searched with taint + bit tests and not
+  found; if a player-visible effect of toggling only T4/T5/T6/T12 appears, probe before
+  changing this doc.
+- Related vanilla fact: `Slot_SerializeToStream` omits `is_master`/`is_slave` when equal
+  to 1 (true); old note in "Open research" that all vanilla slots are `is_master=false`
+  was wrong (it came from a buggy regex that counted defaults; actual 417 slots =
+  242 both, 102 master-only, 73 slave-only).
