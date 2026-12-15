@@ -5,6 +5,14 @@ Purpose: dense notes for future LLM sessions working on the Extended Editor
 Write for agent comprehension, not for humans. Append findings as they are verified;
 do not delete older entries unless plainly wrong (append a correction instead).
 
+> **HIGH-PRIORITY OPEN RESEARCH TASK (requested by user): coupling types
+> `ED_SLOTS_TYPE1..12`.** User begs the next chat (or this one) to do proper
+> research on what all the coupling kinds actually do — "probably an untapped
+> goldmine". Do not leave this uninvestigated: find what each of types 1..12
+> gates/permits in the engine, not just the master/slave superset rule. See
+> "Open research: coupling types" at the end of this file for known facts and
+> leads.
+
 Image addresses are base `0x140000000` (1.163 steamless/unpacked image
 `163 Highfleet/Highfleetcracked.exe`, verified against the running game's
 detours). Check bytes before patching; same version guard as every mod.
@@ -593,6 +601,37 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
      the cursor blue outline holds all 16 points while normal render/gameplay
      treats it as 8.
 
+3e. COUPLINGS tab (`EDIT COUPLINGS`, user hates this tab; screenshot + notes):
+   - Controls the part's slots (couplings). Panel: `WIDTH`/`HEIGHT` sliders
+     (`1. blocks`, `ED_SLOTS_MODUL_WIDTH/HEIGHT`); five preset buttons
+     `FERMA-TYPE`, `MODUL-TYPE`, `ROTOR-TYPE`, `ROTATION-TYPE`,
+     `BUILDING-TYPE` (`ED_SLOTS_FERMA`, `ED_SLOTS_MODUL`, `ED_SLOTS_ROTOR`,
+     `ED_SLOTS_ROTATION`, `ED_SLOTS_BUILDING`); row of circular type buttons
+     `1..12`, `M`, `S` (`ED_SLOTS_TYPE1..12`, `ED_SLOTS_TYPE_M`,
+     `ED_SLOTS_TYPE_S`).
+   - `WIDTH`/`HEIGHT` set the width/height of the 5 presets. User has only ever
+     seen the first two (`FERMA-TYPE`, `MODUL-TYPE`) used; wants to know what
+     the other three (`ROTOR-TYPE`, `ROTATION-TYPE`, `BUILDING-TYPE`) actually
+     do.
+   - Slot creation/deletion: couplings cannot be created from scratch like mesh
+     points; you must place them using a preset. You can select a coupling and
+     press `DEL` to delete it; deletion persists.
+   - Moving couplings: you can move a coupling in the world (for some reason),
+     but its moved position does NOT save. Only preset positions work.
+   - World markers on the part (screenshot: grid of small yellow/orange rings
+     and dots): hollow circles = this part is master; inner solid circles =
+     slave; both circles = both master and slave. Maps to slot bitmask
+     `0x200000` = M, `0x400000` = S (`hf_notes/hf_graphics/
+     click-func-analysis.md`).
+   - Coupling type buttons 1..12: completely incomprehensible/left to
+     speculation. Only known rule: the game checks whether a master slot has
+     ALL coupling types a slave slot has (master type bitmask must be a
+     superset of slave type bitmask). Example: slave with types `1+2+4`
+     (+slave) is NOT taken by master `1+4+5+6+12` (+master), but IS taken by
+     master `1+2+3+4+5+6+...` (+master). Type semantics themselves are
+     unknown -> see the high-priority research task at top and the section
+     "Open research: coupling types".
+
 4. SAVE/LOAD:
    - Saves only the bodies currently selected (makes saving feel useless for
      full ships; it is a partial-body save).
@@ -738,3 +777,55 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
 - Decide whether to extend mxtrnhf's `hf_extended_editor` crate in place
   (likely yes; it is clean, small, push access confirmed) and where to add
   hooks/UI code.
+
+## Open research: coupling types (`ED_SLOTS_TYPE1..12`) — HIGH PRIORITY
+
+User request: do proper research on what all the coupling kinds actually do.
+Only the master/slave superset rule is known; the 12 kinds are an untapped
+goldmine for understanding ship assembly/part compatibility.
+
+Known facts:
+- Slot objects live in the Body slot vector (`m_slots` -> `Body+0x350`;
+  `bodySecondaryInit 0x140027387` loads it; entries are 8-byte pointers; live
+  occupant body at `slot+0x58`).
+- Slot type bitmask is at slot `+0xc00`: bits 0..11 = `ED_SLOTS_TYPE1..12`
+  (buttons `1..12`), `+0x200000` = `M` (`ED_SLOTS_TYPE_M` master),
+  `+0x400000` = `S` (`ED_SLOTS_TYPE_S` slave). `hf_notes/
+  hf_graphics/click-func-analysis.md` editor flag bits table.
+- Compatibility rule (user observed): a master slot accepts a slave only if
+  its type set is a superset of the slave's types; e.g. slave `{1,2,4}+S` is
+  rejected by master `{1,4,5,6,12}+M` but accepted by
+  master `{1,2,3,4,5,6,...}+M`. Find the exact comparison in code (probably
+  `(master_types & slave_types) == slave_types`, maybe with M/S bits masked).
+- `parts.seria` Slot nodes serialize keys: `m_classname=Slot`, `m_type=<int
+  bitmask>`, `is_master=true/false`, `m_position.x/y` (maybe rotation). All
+  417 Slot blocks in vanilla `parts.seria` have `is_master=false`; observed
+  `m_type` values: `146 (0x92)x13, 162x2, 266x1, 274x8, 282x1, 529x1, 593x2,
+  1097 (0x449)x25, 1105 (0x451)x19, 1121x1`. These match some constants in
+  the slot preset generator (`Editor_GenerateSlots 0x14020c010`: category 0
+  FERMA / 1 ROTOR / 2 MODUL (sets `part+0x1c0 |= 0x20000000000`) /
+  3 ROTATION / 4 BUILDING; unit 3.571425 (25/7); slot ids `5, 0x8a, 0x92,
+  0x18a, 0x19a, 0x449, 0x451, 1105`; see hf_notes `click-func-analysis.md`).
+- Editor slot type buttons modify these bits; ClickFunc slot handlers around
+  `ED_SLOTS_TYPE1` start at `0x14013c4a5`; `ED_SLOTS_PANEL` builder strings in
+  `0x1400c7400` (`0x1400ced55..0x1400d0389`).
+
+Research leads / task list:
+1. Decompile/read `Editor_GenerateSlots 0x14020c010` fully: map each of the 5
+   preset buttons (`FERMA/MODUL/ROTOR/ROTATION/BUILDING`) to exact generated
+   slot type bitmask constants, positions, master/slave flags, grid WIDTH/
+   HEIGHT effects. Explain what ROTOR, ROTATION, BUILDING presets are for
+   (user has only seen first two used).
+2. Find all readers of the slot type bitmask (`slot+0xc00` / serialized
+   `m_type`) outside the editor: ship assembly/connection validity when
+   placing a held part, disassembly/breakup, rotor joints, docking/boarding,
+   planes/crafts, repair/crew/fuel/power links, launches, etc. Search for
+   bit tests on 0x1,0x2,0x4,...,0x800 and the M/S bits 0x200000/0x400000.
+3. Determine semantics of each type 1..12 (what parts/orientations/roles it
+   permits or forbids). Verify by in-game probes with extended editor pairs
+   (two 1x1 blocks with single type bit + M/S) and/or by correlating vanilla
+   part slots/OIDs/types.
+4. Check whether M/S bits are stored in `+0xc00` but separate in seria
+   (`is_master`), and what a "both master and slave" slot means at runtime.
+5. Write results into this section (and optionally hf_notes if it is general
+   engine knowledge).
