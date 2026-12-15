@@ -344,11 +344,11 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
        `SHIPNAME` (likely derelict from when ext-ed was the devs' main tool),
        `DESC` (likely likewise derelict), `COUNT` (current stack amount; reset
        to `999` after exiting editor), `ICON`, `PRICE`.
-     - Physics/appearance: `DENSITY` (kg/m3), `RESOURCE` (numeric + vertical
-       green slider, value 40 in screenshot), `BRIGHTNESS` (amount of light
-       the part emits; high brightness bleeds to nearby blocks), `HEALTH`,
-       `LOCK` toggle, `EXPLOSIVE` (explosive power of explosion created when
-       the part dies), `RADIUS`.
+     - Physics/appearance: `DENSITY` (kg/m3), `RESOURCE` (resource type id,
+       40 in screenshot; see clarification below), `BRIGHTNESS` (amount of
+       light the part emits; high brightness bleeds to nearby blocks),
+       `HEALTH`, `LOCK` toggle, `EXPLOSIVE` (explosive power of explosion
+       created when the part dies), `RADIUS`.
      - `STAGE` = visual lightness; higher stage = brighter part; higher-stage
        parts are drawn above lower-stage parts.
      - `ROTATION` = unknown (probably rotation speed of engines/guns).
@@ -361,10 +361,12 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
        Mostly unmodifiable from ext-ed because most values live in `OL.seria`
        (ext-ed cannot edit `OL.seria` at all, only `parts.seria`; PROPERTIES
        shows OL.seria info but cannot edit it).
-     - Lower section: `GAME LOGIC` numeric + `ON` toggle + vertical green
-       slider; `ROT. ANGLE`; `STAGE`; `ED.LOGIC` field; `Z`;
-       `SCALE X`, `SCALE Y`; `FLOOR` numeric + `ON`/`AUX`/`SUP`/`EXT`
-       buttons; `TILE TYPE`; `SCRIPT`.
+     - Lower section: `GAME LOGIC` numeric + `ON` toggle; `ROT. ANGLE`;
+       `STAGE`; `ED.LOGIC` field; `Z`; `SCALE X`, `SCALE Y`; `FLOOR` numeric
+       + `ON`/`AUX`/`SUP`/`EXT` buttons; `TILE TYPE`; `SCRIPT`.
+       (The vertical green bars in the panel are pane scroll sliders — drag
+       up/down scrolls that window — not value sliders. One sits beside
+       RESOURCE/PRICE, the other beside the GAME LOGIC/ED.LOGIC rows.)
      - Layout bug: bottom fields (`FLOOR`, `TILE TYPE`, `SCRIPT`) spill out of
        the bottom edge of `EDIT PROPERTIES` panel because the panel is too
        short for all rows; needs resizing/re-organising (likely split into
@@ -378,6 +380,55 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
      - Canvas part shows a small numeric tag (`107`) next to the body; top
        right cropped `EF` text visible behind panels in screenshot; top centre
        `-89 18` readout.
+     - Clarifications from user (PROPERTIES):
+       - `PRICE` = price in gold. `RESOURCE` numeric = resource type id
+         (10 = hull, 20 = armor, ...; see hf_notes resource bar/part-menu
+         notes). Repeating `m_resources` lines encode consumption count:
+         FERMA2X1 has `m_resources=10` listed twice -> consumes 2 units of
+         resource type 10 (hull).
+       - Grayed-out/unmodifiable fields simply do nothing: OL.seria-sourced
+         fields (ext-ed cannot edit OL.seria, only parts.seria) and
+         non-existent fields (e.g. explosion radius) let you type a value and
+         "apply", then instantly revert to the original value.
+       - `GAME LOGIC` = `m_logic`; `ON` = `m_logic_active` (byte; per-part
+         gating for creature-logic dispatch, see hf_notes
+         `docs/findings/engine/creature-logic-id-map.md` and
+         `hull-stabiliser-engine-logic.md`). `ED.LOGIC` = editor logic
+         (legacy logic entries; `ED_PROP_ELOGICS` list mini-dispatch removes
+         entries from editor array `+0x4f0`, hf_notes
+         `hf_graphics/click-func-analysis.md`).
+       - In 1.163 flares and KAZ have logic 3000: makes them sink into
+         `MDL_FERMA1X1_04` (1x1 triangular hull) when placed on it AND aligned
+         with its facing (aligned with the long side of the triangle).
+         Placed in a corner (e.g. `MDL_FERMA1X1_01`, all 90-degree corners;
+         rounded corners do not pop them out), they pop out slightly.
+       - Spasmcodes = `m_spasmcode`, saved `CVec<int>` at `part+0x370`
+         (serializer key `0x140353410`): the list of command codes a part
+         accepts. `Part_HandleCommand` `0x1400533f0` runs a handler only when
+         `cmd.code` is in this list (exact match); cmd = `{code +0, value +4,
+         ? +8, count +0xc, angle +0x10}`, returns false if count < 1, ignores
+         the part if `Node_IsStateActive` (vtable +0x78) false. Known codes:
+         100/0x65(101) -> Engine_ServoUpdate; 0x66(102)/0x67(103) ->
+         Engine_ApplyThrustForce; 200 -> handler 0x140051060 (aim/rotation);
+         removing `m_spasmcode=200` makes cannons unable to fire; 400 ->
+         rotor joint motor loop (Joint_SetMotor x1.5); 0x19a(410) -> state
+         toggle on logic 400; 0xd2(210) -> compare with `+0x84c`. Editor
+         buttons edit the vector: `ED_PROP_LEFTTHRUST` `{100,0x66}`,
+         `ED_PROP_RIGHTTHRUST` `{0x65,0x67}`, `ED_PROP_LEG` `{400,0x19a}`
+         (also toggles logic `+0x3c4` 400/0), `ED_PROP_CANNON_01/02`
+         `{200,0xd2}` (logic 200/0xd2). Bank1 = `{100,102}`, bank2 =
+         `{101,103}`. See hf_notes `hf_graphics/click-func-analysis.md`.
+         `ED_PROP_MISSILE` / `ED_PROP_EVAC` codes not mapped in notes yet.
+       - `TILE TYPE` = `m_tile_group` (`Body+0x9bc`) and `SCRIPT` =
+         `m_tile_script` (`Body+0x9c0`). Tile group drives sprite autotiling:
+         neighbours with the same group choose the sprite frame (e.g.
+         `MDL_FERMA2X2_01`/`MDL_FERMA4X4_01` trusses, adjacent large fuel
+         tanks — user example MDL_FUEL_03 — switch sprites to reflect
+         adjacency). hf_notes `hf_graphics/part-autotile.md`: `m_tile_script`
+         has no gameplay reader in 1.163, only serializer and Shipworks
+         property editor touch it; the fuel rectangle pass is hard-coded to
+         `MDL_FUEL_02` there. TODO: verify user's MDL_FUEL_03 example against
+         that note.
 4. SAVE/LOAD:
    - Saves only the bodies currently selected (makes saving feel useless for
      full ships; it is a partial-body save).
