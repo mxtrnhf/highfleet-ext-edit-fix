@@ -319,10 +319,65 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
   (mod config vs level/editor data) and how `ED_LIBRARY_INV`/palette building
   is driven.
 3. EDIT / selection:
-   - `EDIT` is greyed until a body is selected.
+   - `EDIT` is greyed/grayed out until a valid target body is selected.
    - Selecting: hold LMB and drag a selection box, OR Shift+LMB.
    - Selection box over a static non-joint block selects the whole connected
      static block group.
+   - Selecting EDIT opens the `EDIT OBJECT` tab strip with five tabs:
+     `PROPERTIES`, `IMAGE`, `SUB`, `GEOMETRY`, `COUPLINGS`.
+     (Correspond to `ED_OBJ_PROP`/`ED_PROP_PANEL`, `ED_OBJ_IMAGE`/
+     `ED_IMAGE_PANEL`, `ED_OBJ_SUB`/`ED_SUB_PANEL`, `ED_OBJ_MESH`/
+     `ED_MESH_PANEL`, `ED_OBJ_SLOTS`/`ED_SLOTS_PANEL`.)
+   - All tool windows/tabs can be dragged around the screen, including
+     `MAIN TOOLS` and all tool tabs (`CREATE`, `EDIT`, `SAVE/LOAD`).
+   - `EDIT PROPERTIES` panel details (screenshot):
+     - Top row: 12 numbered buttons `1..12` = collision layers. Semantics: if a
+       block has collision layers 5 and 6, it collides with blocks that have
+       layer 5, OR 6, OR both. Button 2 shown highlighted/selected in
+       screenshot. Needs a localisable explanation string/tooltip, preferably
+       using the game's glossary logic.
+     - Row of toggles: `L. THRUST`, `R. THRUST`, `LEG`, `CANNON #1`,
+       `CANNON #2`, `MISSILE`, `EVAC` — presumably spasm codes (unverified,
+       user hasn't checked).
+     - Identity fields: `NAME` (unused; only appears in `parts.seria`, ship
+       `.seria` blueprints, and here in ext-ed), `ID` = `m_oid`,
+       `SHIPNAME` (likely derelict from when ext-ed was the devs' main tool),
+       `DESC` (likely likewise derelict), `COUNT` (current stack amount; reset
+       to `999` after exiting editor), `ICON`, `PRICE`.
+     - Physics/appearance: `DENSITY` (kg/m3), `RESOURCE` (numeric + vertical
+       green slider, value 40 in screenshot), `BRIGHTNESS` (amount of light
+       the part emits; high brightness bleeds to nearby blocks), `HEALTH`,
+       `LOCK` toggle, `EXPLOSIVE` (explosive power of explosion created when
+       the part dies), `RADIUS`.
+     - `STAGE` = visual lightness; higher stage = brighter part; higher-stage
+       parts are drawn above lower-stage parts.
+     - `ROTATION` = unknown (probably rotation speed of engines/guns).
+     - `ROT. ANGLE` = angle part rotates when rotated via mouse wheel;
+       `1` = 90 deg, `4` = 360 deg = no rotation.
+     - Third section (starts at `AMMO`/`TYPE`/`LOAD`/`TIME`):
+       `AMMO` = `m_weapon_caliber`, `TYPE`, `LOAD`, `TIME`, `ARMOR`, `RATE`,
+       `POWER`, `NEED`, `PRI`, `AMMOBOX`, `NEED`, `PRI`, `FUEL`, `NEED`,
+       `BURN HP`, `IGNITE`, `HEAT`, `THRUST`, `AT`, `LEGFORCE`, `ROTATION`.
+       Mostly unmodifiable from ext-ed because most values live in `OL.seria`
+       (ext-ed cannot edit `OL.seria` at all, only `parts.seria`; PROPERTIES
+       shows OL.seria info but cannot edit it).
+     - Lower section: `GAME LOGIC` numeric + `ON` toggle + vertical green
+       slider; `ROT. ANGLE`; `STAGE`; `ED.LOGIC` field; `Z`;
+       `SCALE X`, `SCALE Y`; `FLOOR` numeric + `ON`/`AUX`/`SUP`/`EXT`
+       buttons; `TILE TYPE`; `SCRIPT`.
+     - Layout bug: bottom fields (`FLOOR`, `TILE TYPE`, `SCRIPT`) spill out of
+       the bottom edge of `EDIT PROPERTIES` panel because the panel is too
+       short for all rows; needs resizing/re-organising (likely split into
+       sections/collapsible groups/tabs). Several labels are cramped/overlap
+       buttons (`L. THRUST` etc. run together).
+     - Mouse hover over the selected part also shows the stock part info card
+       bottom-left ("NO IMAGE" placeholder, Russian name `АЗ-174 БОЕУКЛАДКА`,
+       power/crew/strength/mass, description, cost 500, yellow "module not
+       attached to ship" warning). This card is the game's normal part-info
+       display, not the extended-editor panel itself.
+     - Canvas part shows a small numeric tag (`107`) next to the body; top
+       right cropped `EF` text visible behind panels in screenshot; top centre
+       `-89 18` readout.
 4. SAVE/LOAD:
    - Saves only the bodies currently selected (makes saving feel useless for
      full ships; it is a partial-body save).
