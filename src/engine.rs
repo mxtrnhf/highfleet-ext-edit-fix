@@ -316,7 +316,8 @@ pub(crate) fn place(gui: usize, x: f32, y: f32) {
     unsafe { set(gui as *mut u8, position.as_ptr()) };
 }
 
-/// Re-lays an element's rich label from NUL-terminated markup.
+/// Re-lays an element's rich label from raw markup bytes. The wrapper adds the trailing NUL
+/// required by the engine's C-string input assignment if the caller did not include one.
 ///
 /// # Safety
 ///
@@ -326,8 +327,15 @@ pub(crate) unsafe fn layout_markup(element: usize, markup: &[u8]) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let name = buffer.0.as_mut_ptr() as usize;
-    // SAFETY: the temporary is the engine's EscadraName layout input.
-    unsafe { assign(name, markup) };
+    let owned = (markup.last() != Some(&0)).then(|| {
+        let mut terminated = Vec::with_capacity(markup.len() + 1);
+        terminated.extend_from_slice(markup);
+        terminated.push(0);
+        terminated
+    });
+    let bytes = owned.as_deref().unwrap_or(markup);
+    // SAFETY: the temporary is the engine's EscadraName layout input and is NUL-terminated.
+    unsafe { assign(name, bytes) };
     let layout: LayoutTextFn = unsafe { std::mem::transmute(LAYOUT_TEXT) };
     // SAFETY: `name` points at a live EscadraName; the layout owns and tidies it.
     unsafe { layout(element as *mut u8, name as *mut u8) };
