@@ -27,3 +27,4 @@ The build outputs `target/x86_64-pc-windows-msvc/release/hf_extended_editor.dll`
 Built on logdot's [Highfleet-Modloader](https://github.com/logdot/Highfleet-Modloader),
 [patchy-rs](https://github.com/logdot/patchy-rs), and
 [highfleet-rs](https://github.com/logdot/highfleet-rs).
+Manual GUI and media-include code is adapted from `hf_manual` (MIT, Copyright (c) 2026 Duumvir-hf); see `LICENSE.hf_manual`.

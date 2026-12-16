@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Add a standalone manual in the extended editor with a bottom-right button, slide-in panel, page navigation, text-file pages, and manual glossary links.
+- Localize the extended editor's hardcoded captions through the vanilla language pack while keeping English fallbacks for missing keys.
+- Add automatic `Media/media.res` Include appending with the first-launch freeze protocol for drag-and-drop mod textures.
+
 ## 0.1.2
 
 - Use the native clone path for Shift-click copying in Extended Editor instead of trying to buy a replacement from the campaign fleet.

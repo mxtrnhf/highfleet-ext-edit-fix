@@ -4,12 +4,13 @@ version = 4
 
 [[package]]
 name = "hf-extended-editor"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "highfleet",
  "highfleet-mod-api",
  "highfleet-patchy-client",
  "log",
+ "windows-sys",
 ]
 
 [[package]]

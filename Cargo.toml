@@ -1,6 +1,6 @@
 [package]
 name = "hf-extended-editor"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 description = "Standalone Extended Editor entry and exit for HighFleet Steam 1.163."
 
@@ -13,3 +13,9 @@ highfleet = { git = "https://github.com/logdot/highfleet-rs.git", rev = "05c6207
 highfleet-mod-api = { git = "https://github.com/logdot/Highfleet-Modloader.git", tag = "v4.2.0-preview.1" }
 log = "0.4.28"
 patchy = { package = "highfleet-patchy-client", git = "https://github.com/logdot/Highfleet-Modloader.git", tag = "v4.2.0-preview.1" }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }

@@ -1,4 +1,10 @@
+mod engine;
+mod locale;
+mod manual_ui;
+mod media;
+mod mem;
 mod menu;
+mod pages;
 
 use std::{
     ffi::{c_char, CStr},
@@ -38,6 +44,11 @@ unsafe extern "C" fn version(version: *const c_char) -> bool {
 
 #[no_mangle]
 extern "C" fn init() -> bool {
+    match media::ensure_media_includes() {
+        Ok(true) => media::hold_until_closed(),
+        Ok(false) => {}
+        Err(error) => log::warn!("hf_extended_editor: media.res protocol skipped: {error}"),
+    }
     // SAFETY: Modloader has accepted the executable version before init.
     match unsafe { install() } {
         Ok(()) => {
@@ -123,7 +134,7 @@ unsafe extern "C" fn finish_title_menu() {
     menu::add_title_button();
 }
 
-extern "C" fn session_active() -> bool {
+pub(crate) extern "C" fn session_active() -> bool {
     !EDITOR_PROFILE.load(Relaxed).is_null()
 }
 
@@ -153,6 +164,9 @@ unsafe extern "C" fn handle_click(gui: usize, button: u32) -> bool {
         }
         return true;
     }
+    if session_active() && manual_ui::handle_click(gui, button) {
+        return true;
+    }
     session_active()
         && [c"ED_SHPWRK_EXIT", c"EDITOR_EXIT_YES", c"SCR_ED_RUN"]
             .iter()
@@ -167,7 +181,55 @@ unsafe extern "C" fn initialize_editor(menu_mode: u8, reset_view: u8, constructo
     initialize(menu_mode, reset_view, constructor_mode);
     if session_active() {
         menu::add_exit_button();
+        locale::on_editor_entry();
+        manual_ui::on_editor_gui();
     }
+}
+
+/// Runs before every editor label pass (`0x1400d4380` entry).
+unsafe extern "C" fn editor_label_pass_pre() {
+    if !session_active() {
+        return;
+    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        manual_ui::tick();
+        locale::refresh_dynamic_captions();
+    }));
+}
+
+/// Raw prelude for entry hooks on `Text_DrawSingleLineFormat` / `Text_DrawRotatedLabel`.
+///
+/// Both functions take the text pointer as the fifth argument at `[entry RSP + 0x28]`. The prelude
+/// saves the caller-saved GPRs/XMMs, passes the address of that stack slot to `locale::translate_text_slot`,
+/// restores everything, then lets the trampoline replay the stolen prologue.
+fn text_slot_hook_prelude(callback: usize) -> Vec<u8> {
+    let mut code: Vec<u8> = vec![
+        0x50, 0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41,
+        0x53, // push rax,rcx,rdx,r8..r11
+        0x48, 0x81, 0xec, 0x80, 0x00, 0x00, 0x00, // sub rsp, 0x80
+        0x0f, 0x29, 0x44, 0x24, 0x20, // movaps [rsp+0x20], xmm0
+        0x0f, 0x29, 0x4c, 0x24, 0x30, // movaps [rsp+0x30], xmm1
+        0x0f, 0x29, 0x54, 0x24, 0x40, // movaps [rsp+0x40], xmm2
+        0x0f, 0x29, 0x5c, 0x24, 0x50, // movaps [rsp+0x50], xmm3
+        0x0f, 0x29, 0x64, 0x24, 0x60, // movaps [rsp+0x60], xmm4
+        0x0f, 0x29, 0x6c, 0x24, 0x70, // movaps [rsp+0x70], xmm5
+        0x48, 0x8d, 0x8c, 0x24, 0xe0, 0x00, 0x00, 0x00, // lea rcx, [rsp+0xe0]
+        0x48, 0xb8, // mov rax, imm64
+    ];
+    code.extend(callback.to_le_bytes());
+    code.extend([
+        0xff, 0xd0, // call rax
+        0x0f, 0x28, 0x44, 0x24, 0x20, // movaps xmm0, [rsp+0x20]
+        0x0f, 0x28, 0x4c, 0x24, 0x30, // movaps xmm1, [rsp+0x30]
+        0x0f, 0x28, 0x54, 0x24, 0x40, // movaps xmm2, [rsp+0x40]
+        0x0f, 0x28, 0x5c, 0x24, 0x50, // movaps xmm3, [rsp+0x50]
+        0x0f, 0x28, 0x64, 0x24, 0x60, // movaps xmm4, [rsp+0x60]
+        0x0f, 0x28, 0x6c, 0x24, 0x70, // movaps xmm5, [rsp+0x70]
+        0x48, 0x81, 0xc4, 0x80, 0x00, 0x00, 0x00, // add rsp, 0x80
+        0x41, 0x5b, 0x41, 0x5a, 0x41, 0x59, 0x41, 0x58, // pop r11,r10,r9,r8
+        0x5a, 0x59, 0x58, // pop rdx,rcx,rax
+    ]);
+    code
 }
 
 unsafe extern "C" fn load_level() -> bool {
@@ -356,5 +418,60 @@ unsafe fn install() -> patchy::Result {
     let clone_mode = predicate(should_clone_held_item as *const (), &[]);
     patches.patch_call(0x1400bc0a2, 6, clone_mode)?;
     patches.patch_call(0x1400bc13d, 7, clone_mode)?;
+    // Editor label pass entry: per-frame manual slide progress and dynamic caption refresh.
+    // The qol elevation feature patches the CALL at 0x140303fb4, so hook the callee entry instead.
+    patches.detour_trampoline(0x1400d4380, 7, |site| {
+        let mut code = Trampoline::new();
+        code.call(CallBridge {
+            callback: editor_label_pass_pre as *const (),
+            incoming_stack: StackAlignment::Offset8,
+            flags: FlagPolicy::Preserve,
+            keep_return: KeepReturn::Neither,
+            before_call: &[],
+            after_call: &[],
+        });
+        site.replay_verbatim(&mut code);
+        site.resume(&mut code);
+        Ok(code)
+    })?;
+    // Swap hardcoded editor literals before the two native text draw paths consume them.
+    // Manual-file glossary definitions: override Gui_LookupStringByKey for GLOSS_* keys while
+    // the extended editor session is active; otherwise replay the original prologue.
+    patches.detour_trampoline(0x1401ae090, 8, |site| {
+        let mut code = Trampoline::new();
+        let handled = code.new_label();
+        code.call(CallBridge {
+            callback: pages::glossary_lookup_override as *const (),
+            incoming_stack: StackAlignment::Offset8,
+            flags: FlagPolicy::KeepProduced,
+            keep_return: KeepReturn::Rax,
+            before_call: &[],
+            after_call: &[0x48, 0x85, 0xc0], // test rax, rax
+        })
+        .jump_if(Condition::NotEqual, handled);
+        site.replay_verbatim(&mut code);
+        site.resume(&mut code);
+        code.bind(handled)?;
+        code.bytes(&[0xc3]); // handled: return dst in RAX
+        Ok(code)
+    })?;
+    patches.detour_trampoline(0x14016f290, 8, |site| {
+        let mut code = Trampoline::new();
+        code.bytes(&text_slot_hook_prelude(
+            locale::translate_text_slot as *const () as usize,
+        ));
+        site.replay_verbatim(&mut code);
+        site.resume(&mut code);
+        Ok(code)
+    })?;
+    patches.detour_trampoline(0x14016eb40, 8, |site| {
+        let mut code = Trampoline::new();
+        code.bytes(&text_slot_hook_prelude(
+            locale::translate_text_slot as *const () as usize,
+        ));
+        site.replay_verbatim(&mut code);
+        site.resume(&mut code);
+        Ok(code)
+    })?;
     patches.install_permanently()
 }
