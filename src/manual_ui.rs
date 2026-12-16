@@ -403,6 +403,7 @@ fn apply_page(index: usize) {
         if markup.is_empty() {
             markup.push(b' ');
         }
+        markup.push(0);
         clear_glossary_children(panel_gui);
         // SAFETY: panel_gui is a live manual element on the game thread.
         unsafe { engine::layout_markup(panel_gui, &markup) };
