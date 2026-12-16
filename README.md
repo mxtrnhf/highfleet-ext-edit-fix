@@ -12,7 +12,7 @@ Shift-click copying. Credits and ordinary Shipworks keep their own buttons.
 
 1. Close the game and install Modloader.
 2. Build the DLL and copy it into `Modloader/mods/` under a versioned name
-   such as `hf_extended_editor_v0.2.1.dll`. Keep only one version active.
+   such as `hf_extended_editor_v0.2.2.dll`. Keep only one version active.
 
 In Extended Editor, select one part and edit **OL Price** in its properties.
 Press **Enter** to save to `Libraries/OL.seria`, or **Escape** to cancel.

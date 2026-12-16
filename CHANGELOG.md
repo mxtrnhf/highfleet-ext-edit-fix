@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Avoid a Modloader patch collision with `hf_events` at `Gui_LookupStringByKey` (`0x1401ae090`). The manual glossary hook now starts at `0x1401ae096`, after the entry detour's stolen prologue, so `hf_extended_editor` installs alongside `hf_events` and the main-menu Extended Editor button remains available.
+
 ## 0.2.1
 
 - The Extended Editor inspector's **OL Price** field now shows the raw shared `OL.seria` price. Enter saves the price for the selected part type; Escape or clicking away discards the edit.

@@ -166,7 +166,7 @@ Example file line (real TAB between key and value):
 
 ## Glossary markup
 
-Vanilla rich-label markup `{glossary=DISPLAY TEXT,GLOSS_KEY}` is parsed by the native layout used by manual pages and any string written as a rich label. The definition can come from either the game language pack (`#GLOSS_KEY<TAB>definition`) or the manual text files (`#GLOSS_KEY<TAB>definition`). While the extended editor session is active, a `GLOSS_*` key defined in the manual text files overrides the language-pack entry. Clicking/hovering the blue link uses the engine's `GL_GLOSSARY` path.
+Vanilla rich-label markup `{glossary=DISPLAY TEXT,GLOSS_KEY}` is parsed by the native layout used by manual pages and any string written as a rich label. The definition can come from either the game language pack (`#GLOSS_KEY<TAB>definition`) or the manual text files (`#GLOSS_KEY<TAB>definition`). While the extended editor session is active, a `GLOSS_*` key defined in the manual text files overrides the language-pack entry (hooked at `Gui_LookupStringByKey+0x6`, after `hf_events`' entry detour). Clicking/hovering the blue link uses the engine's `GL_GLOSSARY` path.
 
 ## Adding the strings
 

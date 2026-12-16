@@ -438,8 +438,11 @@ unsafe fn install() -> patchy::Result {
     })?;
     // Swap hardcoded editor literals before the two native text draw paths consume them.
     // Manual-file glossary definitions: override Gui_LookupStringByKey for GLOSS_* keys while
-    // the extended editor session is active; otherwise replay the original prologue.
-    patches.detour_trampoline(0x1401ae090, 8, |site| {
+    // the extended editor session is active. Hook the post-prologue instruction at +6 rather
+    // than the entry at 0x1401ae090, which hf_events detours for dialogue-table injection; the
+    // spans are disjoint (0x1401ae090..0x1401ae096 and 0x1401ae096..0x1401ae09c). The entry's
+    // four callee-saved pushes have already run at +6, so handled lookups unwind them directly.
+    patches.detour_trampoline(0x1401ae096, 6, |site| {
         let mut code = Trampoline::new();
         let handled = code.new_label();
         code.call(CallBridge {
@@ -451,10 +454,12 @@ unsafe fn install() -> patchy::Result {
             after_call: &[0x48, 0x85, 0xc0], // test rax, rax
         })
         .jump_if(Condition::NotEqual, handled);
+        // Replay PUSH R15; SUB RSP, 0x50 from 0x1401ae096.
         site.replay_verbatim(&mut code);
         site.resume(&mut code);
         code.bind(handled)?;
-        code.bytes(&[0xc3]); // handled: return dst in RAX
+        // Unwind PUSH RBX; PUSH RBP; PUSH RDI; PUSH R13 from 0x1401ae090..0x1401ae095.
+        code.bytes(&[0x41, 0x5d, 0x5f, 0x5d, 0x5b, 0xc3]); // pop r13; pop rdi; pop rbp; pop rbx; ret
         Ok(code)
     })?;
     patches.detour_trampoline(0x14016f290, 8, |site| {
