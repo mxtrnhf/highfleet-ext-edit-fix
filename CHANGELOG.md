@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- The Extended Editor inspector's **OL Price** field now shows the raw shared `OL.seria` price. Enter saves the price for the selected part type; Escape or clicking away discards the edit.
+
 ## 0.2.0
 
 - Add a standalone manual in the extended editor with a bottom-right button, slide-in panel, page navigation, text-file pages, and manual glossary links.

@@ -5,6 +5,7 @@ mod media;
 mod mem;
 mod menu;
 mod pages;
+mod price;
 
 use std::{
     ffi::{c_char, CStr},
@@ -125,6 +126,7 @@ unsafe extern "C" fn finish_title_menu() {
     // scratch Profile (same slot as the cache deletion at 0x14028aefd).
     let profile = EDITOR_PROFILE.swap(null_mut(), Relaxed);
     if !profile.is_null() {
+        price::clear_edit();
         let vtable = profile.cast::<*const usize>().read();
         let destroy: unsafe extern "C" fn(*mut u8, u32) = transmute(vtable.read());
         destroy(profile, 1);
@@ -473,5 +475,6 @@ unsafe fn install() -> patchy::Result {
         site.resume(&mut code);
         Ok(code)
     })?;
+    price::install(&mut patches)?;
     patches.install_permanently()
 }
