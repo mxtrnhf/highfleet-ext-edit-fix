@@ -69,33 +69,6 @@ fn printable(bytes: &[u8]) -> String {
     text
 }
 
-/// Replaces `{glossary=DISPLAY,KEY}` with its display text so the MAIN TOOLS title renders plain
-/// instead of getting the glossary-link capsule/outline behind it.
-fn strip_glossary_links(input: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(input.len());
-    let mut index = 0;
-    while index < input.len() {
-        if input[index] == b'{' {
-            if let Some(offset) = input[index..].iter().position(|&byte| byte == b'}') {
-                let end = index + offset;
-                let inside = &input[index + 1..end];
-                if let Some(rest) = inside.strip_prefix(b"glossary=") {
-                    let display_end = rest
-                        .iter()
-                        .position(|&byte| byte == b',')
-                        .unwrap_or(rest.len());
-                    out.extend_from_slice(&rest[..display_end]);
-                    index = end + 1;
-                    continue;
-                }
-            }
-        }
-        out.push(input[index]);
-        index += 1;
-    }
-    out
-}
-
 /// Restyles the legacy main-tools elements after the editor GUI was built.
 pub(crate) fn on_editor_gui() {
     if catch_unwind(AssertUnwindSafe(restyle)).is_err() && !PANIC.swap(true, Ordering::Relaxed) {
@@ -307,14 +280,23 @@ fn restyle_panel(gui: usize, caption: &[u8]) {
             clickable: false,
         })
     };
-    let title_caption = strip_glossary_links(caption);
     if let Some(title) = title {
         TITLE.store(title, Ordering::Relaxed);
         LAST_TITLE_X.store(title_position.0.to_bits() as usize, Ordering::Relaxed);
         LAST_TITLE_Y.store(title_position.1.to_bits() as usize, Ordering::Relaxed);
-        let mut markup = Vec::with_capacity(TITLE_STYLE.len() + title_caption.len());
+        // `GUI_DefaultConstructor` assigns default `gui_std*` backgrounds; clear them so the
+        // title renders as text only (the glossary markup stays live as a hoverable link).
+        engine::reset_gui_strings(title);
+        engine::assign_escadra_bytes(title + engine::GUI_BACKNAME, b"");
+        engine::assign_escadra_bytes(title + engine::GUI_BACKNAME_FOCUS, b"");
+        engine::assign_escadra_bytes(title + engine::GUI_BACKNAME_USE, b"");
+        engine::clear_sprites(title);
+        engine::assign_escadra_bytes(title + engine::GUI_TEXT, b"");
+        engine::assign_escadra_bytes(title + engine::GUI_NOTE, b"");
+        engine::gui_load(title);
+        let mut markup = Vec::with_capacity(TITLE_STYLE.len() + caption.len());
         markup.extend_from_slice(TITLE_STYLE);
-        markup.extend_from_slice(&title_caption);
+        markup.extend_from_slice(caption);
         // Scale the MAIN TOOLS caption to 0.8x (layout and draw both use GUI_FONT_SCALE, while
         // Text_DrawRichLabel multiplies it by BODY_SCALE_X/Y which stays 1.0).
         unsafe { mem::write::<f32>(title + engine::GUI_FONT_SCALE, TITLE_SCALE) };
@@ -418,15 +400,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn strip_glossary_links_keeps_display_text() {
-        assert_eq!(
-            strip_glossary_links(b"{glossary=MAIN TOOLS,GLOSS_MAIN_TOOLS}"),
-            b"MAIN TOOLS"
-        );
-        assert_eq!(
-            strip_glossary_links(b"before {glossary=TEXT,KEY} after"),
-            b"before TEXT after"
-        );
-        assert_eq!(strip_glossary_links(b"plain"), b"plain");
+    fn printable_escapes_non_printable_bytes() {
+        assert_eq!(printable(b"AB"), "AB");
+        assert_eq!(printable(&[0, 0xff]), "\\x00\\xff");
     }
 }
