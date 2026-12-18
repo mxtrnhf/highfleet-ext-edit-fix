@@ -290,3 +290,14 @@ Vanilla rich-label markup `{glossary=DISPLAY TEXT,GLOSS_KEY}` is parsed by the n
 | `EXED_MESH_BLOCK2` | `blocks^2` | area block unit suffix |
 | `EXED_MESH_UNIT1` | `mesh units` | perimeter raw unit suffix |
 | `EXED_MESH_BLOCK1` | `blocks` | perimeter block unit suffix |
+
+### COUPLINGS tools (probe62)
+
+| Key | English | Identifier / use |
+|---|---|---|
+| `EXED_SLOTS_TOOLS` | `COUPLING TOOLS` | COUPLINGS section header |
+| `EXED_SLOTS_COUPLING` | `COUPLING` | selected coupling index label prefix |
+| `EXED_SLOTS_X` | `X` | coupling local X caption |
+| `EXED_SLOTS_Y` | `Y` | coupling local Y caption |
+| `EXED_SLOTS_ADD` | `ADD COUPLING` | add blank coupling button caption |
+

@@ -36,6 +36,25 @@ Add extra joint slots (`m_type=2003` on small blocks, `2019` on 4x4 blocks) to t
 Remove or disable the separate `hf_multi_joint.dll` when installing this mod; both patches are
 always on and need no config file.
 
+## COUPLINGS tab tools
+
+The COUPLINGS tab now shows the selected coupling's 0-based index (`Coupling: index / count-1`, the same convention as GEOMETRY) and editable local X/Y coordinate fields below the native controls.
+Select a coupling pin, edit X or Y and press Enter to move the coupling to that body-local position.
+Dragging a coupling pin now persists its position too: the drag release is written back into the runtime `Slot` record before leaving or re-entering the COUPLINGS tab.
+The **ADD COUPLING** button creates a blank coupling at the part origin (local `0, 0`) with all 12 type bits off and master/slave both enabled (the vanilla wildcard state).
+Turn its type bits on with the existing `1..12`, `M` and `S` buttons after creating it.
+
+## Plug-n-play part modules
+
+Drop a `.seria` file under `Modloader/assets/modules/` (subfolders are scanned too) and it is merged into `Libraries/parts.seria` and/or `Libraries/OL.seria` at the next game launch, before the game loads its part libraries.
+A module file is just the cut-out of the part: copy a `Body` block from `parts.seria` (including its `m_children=15` line) and the matching `Stats` block from `OL.seria` (including its `m_stats=2051` line) into one `.seria` file; a full `parts.seria` or `OL.seria` export works too.
+Every module file is validated first: bad braces, non-UTF-8 files and `Body`/`Stats` blocks without `m_oid` are logged and skipped without touching the libraries.
+Existing OIDs always win, so vanilla parts and your earlier edits are never overwritten; duplicate module parts are ignored with a log warning.
+The first merge backs up the previous library to `Libraries/parts.seria.exted_modules.bak` / `Libraries/OL.seria.exted_modules.bak` and writes through a synced temp file plus rename.
+Injected OIDs are recorded in `Modloader/assets/.exted_modules_manifest.tsv`; delete the module file and launch again to remove exactly those injected entries (entries you added yourself are left alone).
+Re-launching without changing modules is a no-op with no duplicate OIDs; the Modloader log lists every merged/removed/skipped OID.
+Merge happens once at startup; if you do not have `hf_extended_editor` active the modules are not processed.
+
 ## Development
 
 ```sh

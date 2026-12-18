@@ -37,6 +37,20 @@ Add extra joint slots (`m_type=2003` on small blocks, `2019` on 4x4 blocks) to t
 Remove or disable the separate `hf_multi_joint.dll` when installing this mod; both patches are
 always on and need no config file.
 
+## COUPLINGS tab tools
+
+The COUPLINGS tab now shows the selected coupling's 0-based index and editable local X/Y coordinate fields below the native controls.
+Select a coupling pin, edit X or Y and press Enter to move it to that body-local position; dragging a coupling pin now persists through leaving/re-entering COUPLINGS and saving.
+The **ADD COUPLING** button creates a blank coupling at the part origin (local `0, 0`) with all 12 type bits off and master/slave both enabled (the vanilla wildcard state); enable type bits with the existing `1..12`, `M` and `S` buttons afterwards.
+
+## Plug-n-play part modules
+
+Drop a `.seria` file under `Modloader/assets/modules/` (subfolders are scanned) containing a `Body` cut-out from `parts.seria` and/or a `Stats` cut-out from `OL.seria`; full library exports work too.
+At the next launch the module blocks are merged into `Libraries/parts.seria` and `Libraries/OL.seria` before the game loads them.
+Existing OIDs always win; invalid/unterminated module files and blocks without `m_oid` are logged and skipped, duplicate module OIDs are ignored, and every merge backs up both libraries to `.exted_modules.bak` before the atomic write.
+Injected OIDs are tracked in `Modloader/assets/.exted_modules_manifest.tsv`; deleting a module file and launching again removes its injected entries, and relaunching unchanged is a no-op with no duplicates.
+Check the Modloader log for the merged/removed/skipped OID list.
+
 ## Credits
 
 Built on logdot's [Highfleet-Modloader](https://github.com/logdot/Highfleet-Modloader),

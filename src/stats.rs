@@ -197,19 +197,21 @@ pub(crate) unsafe extern "C" fn commit_property_edit(owner: usize, gui: usize) {
     unsafe { refresh_value_from_text(gui) };
     let value = unsafe { gui_norm_value(gui) };
     let is_mesh_field = crate::session_active() && crate::mesh_ui::owns_field(gui);
-    let body_states = if is_mesh_field {
+    let is_slots_field = crate::session_active() && crate::slots_ui::owns_field(gui);
+    let is_custom_field = is_mesh_field || is_slots_field;
+    let body_states = if is_custom_field {
         Vec::new()
     } else {
         unsafe { capture_body_states() }
     };
-    let before = if is_mesh_field {
+    let before = if is_custom_field {
         String::new()
     } else {
         unsafe { bodies_snapshot() }
     };
     // SAFETY: The call site passes the native owner and GUI pointers unchanged.
     unsafe { commit(owner, gui) };
-    let after = if is_mesh_field {
+    let after = if is_custom_field {
         String::new()
     } else {
         unsafe { bodies_snapshot() }
@@ -223,6 +225,10 @@ pub(crate) unsafe extern "C" fn commit_property_edit(owner: usize, gui: usize) {
     }
     if is_mesh_field {
         crate::mesh_ui::commit_field(gui, value);
+        return;
+    }
+    if is_slots_field {
+        crate::slots_ui::commit_field(gui, value);
         return;
     }
 

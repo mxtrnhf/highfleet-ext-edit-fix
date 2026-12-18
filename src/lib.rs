@@ -10,12 +10,14 @@ mod menu;
 mod menu_ui;
 mod mesh_ui;
 mod modal;
+mod modules;
 mod multi_joint;
 mod pages;
 mod parts;
 mod price;
 mod prop_ui;
 mod saveload_ui;
+mod slots_ui;
 mod stats;
 mod sub_add;
 
@@ -64,6 +66,7 @@ extern "C" fn init() -> bool {
                 "hf_extended_editor v{}: hooks installed",
                 env!("CARGO_PKG_VERSION")
             );
+            modules::merge_on_startup();
             true
         }
         Err(error) => {
@@ -145,6 +148,7 @@ unsafe extern "C" fn finish_title_menu() {
     library_ui::cleanup();
     image_ui::cleanup();
     mesh_ui::cleanup();
+    slots_ui::cleanup();
     modal::reset();
     menu::add_title_button();
 }
@@ -200,6 +204,9 @@ unsafe extern "C" fn handle_click(gui: usize, button: u32) -> bool {
     if session_active() && mesh_ui::handle_click(gui, button) {
         return true;
     }
+    if session_active() && slots_ui::handle_click(gui, button) {
+        return true;
+    }
     session_active()
         && [c"ED_SHPWRK_EXIT", c"EDITOR_EXIT_YES", c"SCR_ED_RUN"]
             .iter()
@@ -225,6 +232,7 @@ unsafe extern "C" fn initialize_editor(menu_mode: u8, reset_view: u8, constructo
         saveload_ui::on_editor_gui();
         image_ui::on_editor_gui();
         mesh_ui::on_editor_gui();
+        slots_ui::on_editor_gui();
         modal::on_editor_entry();
     }
 }
@@ -241,6 +249,7 @@ unsafe extern "C" fn editor_label_pass_pre() {
         locale::refresh_dynamic_captions();
         image_ui::tick();
         mesh_ui::tick();
+        slots_ui::tick();
     }));
 }
 
@@ -708,6 +717,38 @@ unsafe fn install() -> patchy::Result {
     } else {
         log::error!(
             "hf_extended_editor: glossary position site {glossary_site:#x} bytes differ or unreadable"
+        );
+    }
+    // COUPLINGS drag release: `Sound_UpdateMapInstruments` has no `ED_SLOT_PIN` branch, so a
+    // dragged slot pin never wrote its position back into the `Slot`. Run before the identifier
+    // comparisons (whole instruction `LEA RBX,[RDX+0xa40]`, 7 bytes) and replay it.
+    let drag_site = slots_ui::DRAG_SYNC_SITE;
+    let drag_ok = mem::readable(drag_site, slots_ui::DRAG_SYNC_STOLEN.len())
+        && unsafe {
+            std::slice::from_raw_parts(drag_site as *const u8, slots_ui::DRAG_SYNC_STOLEN.len())
+                == slots_ui::DRAG_SYNC_STOLEN
+        };
+    if drag_ok {
+        patches.detour_trampoline(drag_site, slots_ui::DRAG_SYNC_STOLEN.len(), |site| {
+            let mut code = Trampoline::new();
+            code.call(CallBridge {
+                callback: slots_ui::on_drag_reset as *const (),
+                incoming_stack: StackAlignment::Aligned16,
+                flags: FlagPolicy::Preserve,
+                keep_return: KeepReturn::Neither,
+                before_call: &[],
+                after_call: &[],
+            });
+            site.replay_verbatim(&mut code);
+            site.resume(&mut code);
+            Ok(code)
+        })?;
+        log::info!(
+            "hf_extended_editor: COUPLINGS drag-sync hook installed at {drag_site:#x} (Sound_UpdateMapInstruments)"
+        );
+    } else {
+        log::error!(
+            "hf_extended_editor: COUPLINGS drag-sync site {drag_site:#x} bytes differ or unreadable; slot-pin drags will not persist"
         );
     }
     price::install(&mut patches)?;
