@@ -580,14 +580,14 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
      enter the "pick a part" state).
    - Workflow: click `ADD`, then double-click any other part in the world; that
      part is saved as a child/attached part of the current object.
-   - Coordinate bug/behavior: the child's position is NOT saved relative to the
-     parent. It is saved relative to the editor's world origin `(0,0)`. If the
-     parent object is at `(100,200)` and the child was at `(0,0)` when saved
-     into it, the child will spawn at `(0,0)` in world space -> inside/overlapping
-     the parent object.
-   - User verdict: the tab works fine functionally; it just needs an
-     explanation for non-experienced players (and ideally the relative-position
-     issue fixed/documented in UI).
+   - Coordinate bug/fix (probe58 2026-12-18): the child's position used to be saved relative
+     to the editor's world origin because `Editor_HandleClickMode9` never released the held-part
+     link after `Body::Add` parented the child; later mouse moves moved the child via
+     `Body_PlaceAtScreenPoint` with world cursor coordinates. `src/sub_add.rs` hooks success-only
+     `0x1400bbbc9` (`MOV ECX,4`) and calls `DtorGlobal_LinkRegistry(0,0)` after `Body::Add`
+     (`Body_Add` itself already converts world position/angle to parent-local via `+0xf8`/`+0xf0`).
+     The mode-9 `cursor_add` animation (same cursor plus a top-right plus sign) marks child-add mode.
+   - User verdict: the tab works fine functionally; manual docs should explain the child workflow.
 
 3d. GEOMETRY tab (`EDIT GEOMETRY` = `ED_OBJ_MESH`/`ED_MESH_PANEL`):
    - Controls the selected block's polygon mesh. Screenshot panel: slider rows

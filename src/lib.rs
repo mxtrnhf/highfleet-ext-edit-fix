@@ -15,6 +15,7 @@ mod price;
 mod prop_ui;
 mod saveload_ui;
 mod stats;
+mod sub_add;
 
 use std::{
     ffi::{c_char, CStr},
@@ -646,6 +647,35 @@ unsafe fn install() -> patchy::Result {
     } else {
         log::error!(
             "hf_extended_editor: library ctrl+LMB site {buy_count_site:#x} bytes differ or unreadable"
+        );
+    }
+    // EDIT -> SUB ADD: immediately after Body::Add attaches the picked child (and before
+    // Editor_SetMode(4)), release the held part so mouse moves cannot overwrite the parent-local
+    // position that Body::Add just computed for the new child.
+    let child_add_site = sub_add::POST_ATTACH_SITE;
+    let child_add_ok = mem::readable(child_add_site, sub_add::POST_ATTACH_STOLEN.len())
+        && unsafe {
+            std::slice::from_raw_parts(
+                child_add_site as *const u8,
+                sub_add::POST_ATTACH_STOLEN.len(),
+            ) == sub_add::POST_ATTACH_STOLEN
+        };
+    if child_add_ok {
+        patches.detour_trampoline(child_add_site, sub_add::POST_ATTACH_STOLEN.len(), |site| {
+            let mut code = Trampoline::new();
+            code.bytes(&sub_add::post_attach_prelude(
+                sub_add::release_held_after_child_add as *const () as usize,
+            ));
+            site.replay_verbatim(&mut code);
+            site.resume(&mut code);
+            Ok(code)
+        })?;
+        log::info!(
+            "hf_extended_editor: SUB child-add release hook installed at {child_add_site:#x}"
+        );
+    } else {
+        log::error!(
+            "hf_extended_editor: SUB child-add site {child_add_site:#x} bytes differ or unreadable"
         );
     }
     // Glossary `~0e` child positioning inside `Text_ProcessTildeDirectives`: subtract ancestor
