@@ -25,8 +25,6 @@ const NEW_PART_NAME: &[u8] = b"EXED_NEW_PART\0";
 
 /// Sensible menu grab-box size instead of the legacy 500x90 strip.
 const PANEL_SIZE: (f32, f32) = (230.0, 120.0);
-/// Subtle translucent white fill showing the drag hitbox (ARGB, alpha ~19%).
-const DRAG_BOX_COLOR: u32 = 0x30ff_ffff;
 /// Screen-centre position of the menu panel (top-left area, 20 px from the left edge).
 const PANEL_CENTER: (f32, f32) = (-825.0, -476.0);
 
@@ -252,11 +250,9 @@ fn restyle_panel(gui: usize, caption: &[u8]) {
 
     engine::resize_gui(gui, PANEL_SIZE.0, PANEL_SIZE.1);
     engine::place(gui, PANEL_CENTER.0, PANEL_CENTER.1);
-    // Draw a translucent filled mesh polygon for the drag area (Body_DrawMeshPolygon via
-    // Body_Draw). The legacy Panel had meshRender off, so this only affects the restyled menu.
+    // Keep the legacy Panel's transparent look: no mesh polygon fill behind the title.
     unsafe {
-        mem::write::<u8>(gui + engine::BODY_MESH_RENDER, 1);
-        mem::write::<u32>(gui + engine::BODY_MESH_COLOR, DRAG_BOX_COLOR);
+        mem::write::<u8>(gui + engine::BODY_MESH_RENDER, 0);
     }
     PANEL.store(gui, Ordering::Relaxed);
     engine::gui_load(gui);

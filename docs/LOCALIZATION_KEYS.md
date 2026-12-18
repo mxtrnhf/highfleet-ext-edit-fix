@@ -230,6 +230,19 @@ the engine rewrites every frame; the plain `SET MASK` is also the initial captio
 literals drawn by the editor label pass / ship stats card. The `ITEM_UNDEF` Ammo[0] sentinel
 banner is hidden (replaced with an empty string) rather than translated.
 
+### IMAGE menu custom labels (2026-12-18)
+
+The searchable IMAGE menu (src/image_ui.rs) adds these semantic keys (also in localization_keys.tsv
+and the additions files):
+
+`EXED_IMAGE_SECTION_SPRITES` (SPRITES), `EXED_IMAGE_SECTION_ANIMATIONS` (ANIMATIONS),
+`EXED_IMAGE_ADD_SPRITE` (ADD), `EXED_IMAGE_DELETE_SPRITE` (DEL),
+`EXED_IMAGE_BUTTON_BACKGROUND` (BACKGROUND), `EXED_IMAGE_BUTTON_AUTOTILE` (AUTOTILE),
+`EXED_IMAGE_BUTTON_SHOW_MESH` (SHOW MESH), `EXED_IMAGE_BUTTON_EDIT_MASK` (EDIT MASK),
+`EXED_IMAGE_BUTTON_MASK_MESH` (MASK MESH), `EXED_IMAGE_TARGET_SPRITE` (SPRITE),
+`EXED_IMAGE_TARGET_MASK` (MASK), `EXED_IMAGE_TARGET_NONE` (NONE),
+`EXED_IMAGE_NO_SPRITES` (NO SPRITES), `EXED_IMAGE_NO_MATCHES` (NO MATCHES),
+`EXED_IMAGE_MATCHES` (MATCHES). Search/prev/next/clear reuse the existing library/manual keys.
 ## Adding the strings
 
 - `docs/english_localization_additions.txt` and `docs/russian_localization_additions.txt` hold the

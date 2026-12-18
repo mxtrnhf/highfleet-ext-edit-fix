@@ -1,6 +1,7 @@
 mod actions;
 mod captions;
 mod engine;
+mod image_ui;
 mod library_ui;
 mod locale;
 mod manual_ui;
@@ -144,6 +145,7 @@ unsafe extern "C" fn finish_title_menu() {
     }
     stats::save_on_exit();
     library_ui::cleanup();
+    image_ui::cleanup();
     menu::add_title_button();
 }
 
@@ -189,6 +191,9 @@ unsafe extern "C" fn handle_click(gui: usize, button: u32) -> bool {
     if session_active() && library_ui::handle_click(gui, button) {
         return true;
     }
+    if session_active() && image_ui::handle_click(gui, button) {
+        return true;
+    }
     session_active()
         && [c"ED_SHPWRK_EXIT", c"EDITOR_EXIT_YES", c"SCR_ED_RUN"]
             .iter()
@@ -212,6 +217,7 @@ unsafe extern "C" fn initialize_editor(menu_mode: u8, reset_view: u8, constructo
         menu_ui::on_editor_gui();
         library_ui::on_editor_gui();
         saveload_ui::on_editor_gui();
+        image_ui::on_editor_gui();
     }
 }
 
@@ -225,6 +231,7 @@ unsafe extern "C" fn editor_label_pass_pre() {
         menu_ui::tick();
         library_ui::tick();
         locale::refresh_dynamic_captions();
+        image_ui::tick();
     }));
 }
 
@@ -490,6 +497,17 @@ unsafe fn install() -> patchy::Result {
         5,
         aligned_call(
             stats::commit_property_edit as *const (),
+            KeepReturn::Neither,
+        ),
+    )?;
+    // Native ED_IMAGE_IMAGES click branch replaced String_AssignCopy on sprite+0x90 without
+    // releasing the resolved animation (+0x78), so Sprite_Load early-returned and the first
+    // animation stuck. Replace that one call with the proper name-set path.
+    patches.patch_call(
+        0x14013ad88,
+        5,
+        aligned_call(
+            image_ui::native_assign_animation as *const (),
             KeepReturn::Neither,
         ),
     )?;

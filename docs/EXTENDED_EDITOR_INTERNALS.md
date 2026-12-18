@@ -1407,3 +1407,65 @@ omitted):
     `76B7789644B212D6E74AC948C2C084A8E6A0358C298B5DD59E25A96F1047A8D7`; 16 unit tests pass;
     probe48 `.disabled`. Awaiting play check (glossary markup in NAME/ID/COUNT captions, a
     PROPERTIES button, a panel title, and another editor caption).
+
+## IMAGE tab animation menu audit + overhaul (2026-12-18)
+
+- **Stuck-animation root cause (fixed):** native ED_IMAGE_IMAGES normal branch at
+   x14013ad88 called String_AssignCopy ( x140017e20) into sprite+0x90 only; it never
+  cleared the resolved animation pointer sprite+0x78. Body::Load ( x14004a040) calls
+  Sprite_Load ( x1402dfef0), which immediately returns when sprite+0x78 != 0, so the first
+  animation for a sprite stuck forever (a fresh/empty sprite worked because its animation was
+  null; mask assignment used Body_SetCreatureSprite, allocating a fresh Sprite each time).
+  Hook  x14013ad88 (5-byte CALL, ligned_call bridge) -> image_ui::native_assign_animation,
+  which calls Sprite_SetAnimationName ( x1402e2030, releases/clears old animation) and lets
+  the native Body::Load resolve the new name. Custom picker assigns normal sprites with
+  Gui_SetSpriteAnimation ( x140052a10 = Sprite_SetAnimationName + Sprite_Load), masks by
+  reusing the existing mask Sprite with Sprite_SetAnimationName + Sprite_Load (preserves
+  mask transform fields), or creates one with Body_SetCreatureSprite ( x140051f90) + Sprite_Load.
+- **Native sprite add/delete:** clicking the legacy list mini control (GL_LIST_MINI, negative
+  value) under ED_IMAGE_SPRITES calls Body_AddSprite(body,0,"empty",-1.0,false,-1)
+  ( x14001be50); non-negative value calls ClickFunc_ListMiniDispatch ( x1401404b0) ->
+  VectorPointer_EraseAt ( x14004be50, destroys the Sprite and compacts
+  Body+0x8c0..+0x8c8). New UI exposes explicit ADD/DEL buttons calling the same natives.
+- **Control semantics / reader audit:**
+  - ED_IMAGE_STAGE -> Sprite+0x114 (m_stage): added to body/inherited stage in
+    Body_UpdateHudMarkers  x14002d7b0 and GuiMapMap_GuiMapSky_RegisterHudMarkers; affects
+    HUD/draw layering (real).
+  - ED_IMAGE_SHIFTX/Y +0x58/+0x5c, ANGLE +0x60 rad, SCALEX/Y +0x68/+0x6c,
+    OPACITY +0x128, AMBI +0x12c: all consumed by Sprite_PrepareRenderQuad  x1402e02c0
+    (ambient only in deferred lighting via quad +0x16c; opacity also gates HUD markers).
+  - ED_IMAGE_Z -> Sprite+0x64 (m_z): parallax divisor around frame centre in
+    Sprite_PrepareRenderQuad (not depth; Body+0x90c is depth). 6 vanilla sprites use m_z=1.2.
+  - ED_IMAGE_ANISPEED -> Sprite+0xdc (m_animation_speed) and +0xd8=2 (m_animation_mode);
+    Sprite_UpdateAnimation  x1402e2200 reads both.
+  - ED_IMAGE_BACKGROUND toggles Sprite+0x50 (m_type) bit 0: read in
+    Body_UpdateHudMarkers and GuiMapMap_GuiMapSky_RegisterHudMarkers (background layer range).
+  - ED_IMAGE_MIDGROUND toggles m_type bit 1: **no reader in 1.163** other than its own
+    checked-state display in setupPropsSecondaryMapModes -> defunct; hidden from new UI. Vanilla
+    parts.seria has 6 m_type=1 sprites and 4 legacy m_type=2 sprites.
+  - ED_IMAGE_TILE -> Sprite+0x70 (m_tile): read by Sprite_ApplyAutotileFrame  x140252dc0
+    (5 vanilla sprites); real autotile-layer flag.
+  - ED_IMAGE_ADJUST -> Sprite+0x71 (m_adjust): Gui_SetShipPreviewDesign skips it when
+    collecting preview parts; Body_ApplyEditorLogicCommands sets opacity 1.0, Body_PickUpForDrag
+     x140185ff0 calls Body_ZeroAdjustSpriteOpacity to hide it on pickup (10 vanilla sprites).
+  - ED_IMAGE_RENDERMESH toggles Body+0x8ec: Body_Draw draws Body_DrawMeshPolygon in
+    Body+0x8f0 colour (preview/utility).
+  - ED_IMAGE_MASK_MESH toggles Body+0x8f4 (m_mask_mesh) and writes cyan  xff00ffff to
+    Body+0x8f0; P1 pass  x14030b9c0 falls back to body mesh when Body+0x8b8 mask is absent.
+  - ED_IMAGE_MASK_CLEAR calls Body_SetCreatureSprite(body,NULL,0) (clears mask Body+0x8b8).
+  - ED_IMAGE_MASK is the mask-edit mode checkbox (+0xc7d), refreshed caption shows current mask
+    animation name or "SET MASK"; fields/commit route to mask sprite when checked.
+  - ED_IMAGE_PIN is dynamic: Editor_UpdateImagePin  x1400db8e0 creates/moves a pin Sprite
+    GUI; moveMapPin  x1400d3660 (called from Sound_UpdateMapInstruments  x14013f4f0) reads
+    ED_IMAGE_PIN/ED_IMAGE_SPRITES/ED_IMAGE_MASK, writes selected sprite +0x58/+0x5c and
+    native SHIFT fields. Hidden ED_IMAGE_SPRITES/ED_IMAGE_MASK stay active off-panel so pin and
+    native commit work.
+- **New src/image_ui.rs:** keeps native numeric ED_IMAGE_* fields (sync/commit native),
+  relayouts them in a 2-column grid with rich captions, parks native lists offscreen/hidden,
+  hides defunct/redundant native buttons, and builds custom sprite rows (5 + pager + ADD/DEL),
+  mask target controls, flag toggles, a live SEARCH field and 13-row paged animation picker.
+  Animation names come from the global sorted vector  x1403ef3b8..0x1403ef3c0 populated by
+  Media_CollectAndSortNames  x1400d25e0 (same source as legacy ED_IMAGE_IMAGES). New
+  EXED_IMAGE_* captions added to both locale files + additions/tsv. menu_ui.rs now keeps the
+  MAIN TOOLS panel mesh fill off (BODY_MESH_RENDER=0), removing the gray rectangle while keeping
+  the drag hitbox and title.
