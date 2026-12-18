@@ -654,25 +654,31 @@ fn handle_click_inner(element: usize, button: u32) -> bool {
     }
 
     if element == state.sprite_prev || element == state.sprite_next {
-        if button == 1 && body != 0 {
-            let count = sprite_count(body);
-            let pages = count.div_ceil(SPRITE_ROWS).max(1);
-            if element == state.sprite_prev {
-                state.sprite_page = state.sprite_page.saturating_sub(1);
-            } else {
-                state.sprite_page = (state.sprite_page + 1).min(pages - 1);
+        if button == 1 || button == 2 {
+            // Right-click jumps ten pages at a time.
+            let step = if button == 2 { 10 } else { 1 };
+            if body != 0 {
+                let count = sprite_count(body);
+                let pages = count.div_ceil(SPRITE_ROWS).max(1);
+                if element == state.sprite_prev {
+                    state.sprite_page = state.sprite_page.saturating_sub(step);
+                } else {
+                    state.sprite_page = (state.sprite_page + step).min(pages - 1);
+                }
             }
         }
         return true;
     }
 
     if element == state.anim_prev || element == state.anim_next {
-        if button == 1 {
+        if button == 1 || button == 2 {
+            // Right-click jumps ten pages at a time.
+            let step = if button == 2 { 10 } else { 1 };
             let pages = state.anim_filtered.len().div_ceil(ANIM_ROWS).max(1);
             if element == state.anim_prev {
-                state.anim_page = state.anim_page.saturating_sub(1);
+                state.anim_page = state.anim_page.saturating_sub(step);
             } else {
-                state.anim_page = (state.anim_page + 1).min(pages - 1);
+                state.anim_page = (state.anim_page + step).min(pages - 1);
             }
         }
         return true;
