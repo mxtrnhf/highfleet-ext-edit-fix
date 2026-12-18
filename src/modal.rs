@@ -5,10 +5,13 @@
 //! YES/NO controls as the regular editor's exit/reset/load/overwrite warnings. The warning text
 //! comes from localizable keys (`EXED_CLEAR_SHIPS_WARNING` / `EXED_DISCLAIMER_WARNING`) wrapped in
 //! the regular editor's `{max=265}{font=dinpro_16_med}{color=...}{align=2}` markup.
+//!
+//! Disclaimer acceptance is runtime-only (one warning per game process): accepting suppresses the
+//! warning for later editor entries in the same session, and a fresh game launch warns again.
 
 use std::ffi::{c_char, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::{engine, locale};
 
@@ -41,6 +44,8 @@ const MODAL_CLEAR_SHIPS: u8 = 1;
 const MODAL_DISCLAIMER: u8 = 2;
 
 static MODAL: AtomicU8 = AtomicU8::new(MODAL_NONE);
+/// Runtime-only per-game-process acceptance of the first-entry disclaimer.
+static DISCLAIMER_ACCEPTED: AtomicBool = AtomicBool::new(false);
 
 #[repr(C, align(8))]
 struct NameBuffer([u8; 0x20]);
@@ -125,7 +130,7 @@ pub(crate) fn open_clear_ships_confirm() -> bool {
     }
 }
 
-/// Shows the first-entry disclaimer when `EXTENDED_EDITOR_ACCEPTED=1` is not yet recorded.
+/// Shows the first-entry disclaimer once per game process until accepted.
 pub(crate) fn on_editor_entry() {
     if catch_unwind(AssertUnwindSafe(editor_entry_inner)).is_err() {
         log::error!("hf_extended_editor: disclaimer setup panicked");
@@ -134,8 +139,8 @@ pub(crate) fn on_editor_entry() {
 
 fn editor_entry_inner() {
     MODAL.store(MODAL_NONE, Ordering::Relaxed);
-    if crate::config::is_accepted() {
-        log::info!("hf_extended_editor: EXTENDED_EDITOR_ACCEPTED=1 present; disclaimer skipped");
+    if DISCLAIMER_ACCEPTED.load(Ordering::Relaxed) {
+        log::info!("hf_extended_editor: disclaimer already accepted this session; skipped");
         return;
     }
     let text =
@@ -182,14 +187,10 @@ pub(crate) fn handle_click(gui: usize, button: u32) -> bool {
                 if button == 1 && engine::name_is(gui, DISCLAIMER_YES) {
                     destroy_dialog(DISCLAIMER_DIALOG);
                     MODAL.store(MODAL_NONE, Ordering::Relaxed);
-                    match crate::config::mark_accepted() {
-                        Ok(()) => log::info!(
-                            "hf_extended_editor: disclaimer accepted; EXTENDED_EDITOR_ACCEPTED=1 saved"
-                        ),
-                        Err(error) => log::error!(
-                            "hf_extended_editor: disclaimer accepted but saving Config.ini failed: {error}"
-                        ),
-                    }
+                    DISCLAIMER_ACCEPTED.store(true, Ordering::Relaxed);
+                    log::info!(
+                        "hf_extended_editor: disclaimer accepted for the rest of this game session"
+                    );
                 } else if button == 1 && engine::name_is(gui, DISCLAIMER_NO) {
                     destroy_dialog(DISCLAIMER_DIALOG);
                     MODAL.store(MODAL_NONE, Ordering::Relaxed);

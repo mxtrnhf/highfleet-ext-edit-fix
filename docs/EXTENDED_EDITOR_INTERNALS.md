@@ -1495,7 +1495,7 @@ omitted):
   `EDITOR_EXIT` (ESC; click ids `EDITOR_EXIT_YES`/`EDITOR_EXIT_NO`; YES destroys prefix then calls
   `0x140211220`, which our mod hooks with `exit_editor`), `EDITOR_RESET`, `EDITOR_LOAD`,
   `EDITOR_OVERWRITE` (+ `_YES`/`_NO` click ids in `GUI_ClickFunc`).
-- Mod probe54 (`src/modal.rs`): reuse `Gui_CreateConfirmDialog` directly with dialog prefixes
+- Mod probe54/55 (`src/modal.rs`): reuse `Gui_CreateConfirmDialog` directly with dialog prefixes
   `EXED_CLEAR_SHIPS_CONFIRM` and `EXED_DISCLAIMER_CONFIRM` (children `_YES`/`_NO` handled in our
   `lib.rs::handle_click` before native `GUI_ClickFunc`). While a modal is active all clicks are
   consumed (underlying controls blocked) except `EDITOR_EXIT_YES/NO` which pass through to the
@@ -1505,10 +1505,10 @@ omitted):
   only `EXED_CLEAR_SHIPS_CONFIRM_YES` runs `actions::run_clear_ships_safely()` (destroy dialog
   first; cancel destroys dialog only). Warning text key `EXED_CLEAR_SHIPS_WARNING`.
 - First-entry disclaimer (`modal::on_editor_entry` called after all `on_editor_gui` in
-  `initialize_editor`): if `Config.ini` lacks `EXTENDED_EDITOR_ACCEPTED=1`, show
-  `EXED_DISCLAIMER_CONFIRM` with localized key `EXED_DISCLAIMER_WARNING`; OK calls
-  `config::mark_accepted()` (byte-level `Config.ini` editor: updates/adds
-  `EXTENDED_EDITOR_ACCEPTED=1` preserving other lines and line endings; handles missing file and
-  logs failures) and closes; CANCEL destroys dialog, clears modal state and calls `exit_editor`
-  (return to title; next entry asks again). `Config.ini` read/write uses relative path (game root,
-  same CWD as `Data/Levels` checks).
+  `initialize_editor`): acceptance is runtime-only for the game process (`static DISCLAIMER_ACCEPTED:
+  AtomicBool`), never written to `Config.ini` (probe54's `config.rs`/Config.ini write was removed
+  in probe55 at user request). First entry per game launch shows `EXED_DISCLAIMER_CONFIRM` with
+  localized key `EXED_DISCLAIMER_WARNING`; OK sets the in-memory flag, destroys the dialog and
+  suppresses later editor entries until the game exits; CANCEL destroys the dialog, clears modal
+  state and calls `exit_editor` (return to title; next entry asks again). `modal::reset()` on
+  `finish_title_menu` clears only the open-dialog state, not the accepted flag.

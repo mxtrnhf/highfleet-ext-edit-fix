@@ -1,6 +1,5 @@
 mod actions;
 mod captions;
-mod config;
 mod engine;
 mod image_ui;
 mod library_ui;
