@@ -27,12 +27,12 @@ detours). Check bytes before patching; same version guard as every mod.
   (test commit `7ca14df` added a comment to `.gitignore`).
 - Mod DLL observed in the real install:
   `Modloader/mods/hf_extended_editor_v0.1.2.dll`.
-- Crate: workspace root package `hf-extended-editor` / lib `hf_extended_editor`, v0.2.2,
-  plus workspace member `hf_media_loader/` (`hf-media-loader` / lib `hf_media_loader`, v0.1.0)
-  producing the separate `hf_media_loader.dll`. Shared assets live under `Modloader/assets/`
-  (moved from `Modloader/ext_ed/` in probe57); the loader scans only `Modloader/assets` for
-  `*.res` and maintains `Media/media.res` (backup `media.res.before-assets`) for the whole
-  Modloader assets folder.
+- Crate: `hf-extended-editor` / lib `hf_extended_editor`, v0.2.2 (single package). The separate
+  asset loader lives in its own repo `AI funnies/hf_media_loader/` (`hf-media-loader` / lib
+  `hf_media_loader`, v0.1.0) producing `hf_media_loader.dll`. Shared assets live under
+  `Modloader/assets/` (moved from `Modloader/ext_ed/` in probe57); the loader scans only
+  `Modloader/assets` for `*.res` and maintains `Media/media.res` (backup
+  `media.res.before-assets`) for the whole Modloader assets folder.
 - Depends on `highfleet-rs` rev `05c62078c6f896c141713a68b3991663e121b7bf`,
   `Highfleet-Modloader` tag `v4.2.0-preview.1` (`highfleet-mod-api`,
   `highfleet-patchy-client` as `patchy`).

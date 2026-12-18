@@ -11,12 +11,15 @@ Shift-click copying. Credits and ordinary Shipworks keep their own buttons.
 ## Install
 
 1. Close the game and install Modloader.
-2. Copy both DLLs into `Modloader/mods/` under versioned names: `hf_extended_editor`
-   and `hf_media_loader`. Keep only one version of the editor active.
-3. Copy the `Modloader/assets/` folder (locale files, artwork and `.res` manifests) into
+2. Copy `hf_extended_editor` into `Modloader/mods/` under a versioned name. Keep only one
+   version active.
+3. Install the separate `hf_media_loader` DLL into `Modloader/mods/` (from its own
+   `hf_media_loader` repository) so the shared `Modloader/assets/` `.res` files are
+   included in `Media/media.res`.
+4. Copy the `Modloader/assets/` folder (locale files, artwork and `.res` manifests) into
    the game's `Modloader/assets/`. If upgrading from the old layout, remove
    `Modloader/ext_ed/` and any old `Include Modloader/ext_ed/...` line from `Media/media.res`.
-4. On the first launch after adding or changing any `.res` file under `Modloader/assets/`,
+5. On the first launch after adding or changing any `.res` file under `Modloader/assets/`,
    `hf_media_loader` appends the missing `Include` lines to `Media/media.res` and intentionally
    freezes the game until you close it. Launch again to play with the new media.
 
@@ -28,17 +31,16 @@ Modloader log.
 ## Development
 
 ```sh
-cargo test --locked --workspace
-cargo build --release --locked --workspace
+cargo test --locked
+cargo build --release --locked
 ```
 
-This builds two DLLs under `target/x86_64-pc-windows-msvc/release/`:
-`hf_extended_editor.dll` (the editor mod) and `hf_media_loader.dll` (the shared
-`Modloader/assets` media loader crate in `hf_media_loader/`).
+This builds `target/x86_64-pc-windows-msvc/release/hf_extended_editor.dll`.
+The shared `Modloader/assets` media loader lives in the separate `hf_media_loader` repository.
 
 ## Credits
 
 Built on logdot's [Highfleet-Modloader](https://github.com/logdot/Highfleet-Modloader),
 [patchy-rs](https://github.com/logdot/patchy-rs), and
 [highfleet-rs](https://github.com/logdot/highfleet-rs).
-Manual GUI and media-include code is adapted from `hf_manual` (MIT, Copyright (c) 2026 Duumvir-hf); see `LICENSE.hf_manual`.
+Manual GUI code is adapted from `hf_manual` (MIT, Copyright (c) 2026 Duumvir-hf); see `LICENSE.hf_manual`.
