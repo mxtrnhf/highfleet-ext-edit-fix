@@ -14,6 +14,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hf-media-loader"
+version = "0.1.0"
+dependencies = [
+ "highfleet-mod-api",
+ "log",
+ "windows-sys",
+]
+
+[[package]]
 name = "highfleet"
 version = "0.1.0"
 source = "git+https://github.com/logdot/highfleet-rs.git?rev=05c62078c6f896c141713a68b3991663e121b7bf#05c62078c6f896c141713a68b3991663e121b7bf"

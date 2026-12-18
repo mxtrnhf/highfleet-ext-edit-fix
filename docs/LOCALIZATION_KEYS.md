@@ -2,8 +2,8 @@
 
 Captions are resolved in this order:
 
-1. the mod's locale files (`Modloader/ext_ed/exted_<language>.seria`, also `Modloader/hf_extended_editor/`
-   recursively): `#KEY<TAB>value`,
+1. the mod's locale files (`Modloader/assets/exted_<language>.seria`):
+   `#KEY<TAB>value`,
 2. the vanilla language pack (`Gui_LookupStringByKey`),
 3. the original English caption, with a one-time `missing localization key '<key>'` warning.
 
@@ -247,7 +247,7 @@ and the additions files):
 
 - `docs/english_localization_additions.txt` and `docs/russian_localization_additions.txt` hold the
   complete `#KEY<TAB>value` UI entries added to `exted_english.seria` / `exted_russian.seria` (UTF-8,
-  LF, no BOM). The test install's `Modloader/ext_ed/` copies are already up to date.
+  LF, no BOM). The test install's `Modloader/assets/` copies are already up to date.
 - Keep UTF-8 files UTF-8: `pages.rs` converts them to CP1251/CP1252 at load time. Single-byte legacy
   files are read as-is.
 - Missing keys never crash or blank a label: the hardcoded English caption stays and the key is
@@ -257,12 +257,12 @@ and the additions files):
 
 The manual is standalone and reads its pages from plain text files instead of the language pack.
 
-- Put `manual.txt` (or `manual.seria`; any `*.txt`, `*.seria`, `*.loc`) in `Modloader/ext_ed/`, `Modloader/hf_extended_editor/`, or flat in `Modloader/manual/`. Those directories are scanned recursively except flat `Modloader/manual/` which is top-level only.
+- Put `exted_english.seria` / `exted_russian.seria` in `Modloader/assets/` (scanned recursively; pages use `#PAGE_<n>` / glossary/title entries inside these locale files).
 - Format: one entry per line, `#PAGE_<n><TAB>rich-label markup` (or `#EXED_MANUAL_PAGE_<n>`), and optionally `#GLOSS_KEY<TAB>definition` for manual-local glossary definitions. Optional `#TITLE<TAB>...` (or `#EXED_MANUAL_TITLE`, or `#MODULE_NAME` as a legacy alias for the title) is shown before `current/total` on the status line.
 - Pages are merged from all files and ordered numerically (1..128; gaps are fine). The number is not displayed; it only selects order and page count. If no `#PAGE_<n>` entries exist, an English fallback hint page is shown.
 - The value is passed straight to the native rich-label layout: game fonts, `@` line breaks and gaps, `{font=...}`, `{align=...}`, `{color=...}`, `{max=...}`, `{animation=...}`.
 - Files saved as UTF-8 are converted to CP1251 glyph bytes automatically (Cyrillic); files saved as ANSI/CP1251 single-byte are read as-is. Keep each page on one line.
-- Background is always the `ext_ed_background` animation; the bottom-right manual button icon is the `ext_ed_manual_button` animation (both must be declared in a loaded `.res`; drop `.res` + PNGs in `Modloader/ext_ed/`, `Modloader/hf_extended_editor/`, or flat `Modloader/manual/` and the mod appends the missing `media.res` Include lines on next launch).
+- Background is always the `ext_ed_background` animation; the bottom-right manual button icon is the `ext_ed_manual_button` animation (both must be declared in a loaded `.res`; put `.res` + PNGs anywhere under `Modloader/assets/` and the separate `hf_media_loader` DLL appends the missing `media.res` Include lines on next launch; backup `media.res.before-assets`).
 
 Example file line (real TAB between key and value):
 

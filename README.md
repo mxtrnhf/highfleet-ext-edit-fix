@@ -11,8 +11,14 @@ Shift-click copying. Credits and ordinary Shipworks keep their own buttons.
 ## Install
 
 1. Close the game and install Modloader.
-2. Build the DLL and copy it into `Modloader/mods/` under a versioned name
-   such as `hf_extended_editor_v0.2.2.dll`. Keep only one version active.
+2. Copy both DLLs into `Modloader/mods/` under versioned names: `hf_extended_editor`
+   and `hf_media_loader`. Keep only one version of the editor active.
+3. Copy the `Modloader/assets/` folder (locale files, artwork and `.res` manifests) into
+   the game's `Modloader/assets/`. If upgrading from the old layout, remove
+   `Modloader/ext_ed/` and any old `Include Modloader/ext_ed/...` line from `Media/media.res`.
+4. On the first launch after adding or changing any `.res` file under `Modloader/assets/`,
+   `hf_media_loader` appends the missing `Include` lines to `Media/media.res` and intentionally
+   freezes the game until you close it. Launch again to play with the new media.
 
 In Extended Editor, select one part and edit **OL Price** in its properties.
 Press **Enter** to save to `Libraries/OL.seria`, or **Escape** to cancel.
@@ -22,10 +28,13 @@ Modloader log.
 ## Development
 
 ```sh
-cargo xwin build --locked --release --target x86_64-pc-windows-msvc
+cargo test --locked --workspace
+cargo build --release --locked --workspace
 ```
 
-The build outputs `target/x86_64-pc-windows-msvc/release/hf_extended_editor.dll`.
+This builds two DLLs under `target/x86_64-pc-windows-msvc/release/`:
+`hf_extended_editor.dll` (the editor mod) and `hf_media_loader.dll` (the shared
+`Modloader/assets` media loader crate in `hf_media_loader/`).
 
 ## Credits
 

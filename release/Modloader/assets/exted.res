@@ -1,6 +1,6 @@
 Texture exted
 {
- filename = Modloader\ext_ed\exted.png
+ filename = Modloader\assets\exted.png
  resgroup = 0
 }
 
@@ -26,7 +26,7 @@ Animation ext_ed_manual_button
 
 Texture title_exteditor
 {
- filename = Modloader\ext_ed\title_exteditor.png
+ filename = Modloader\assets\title_exteditor.png
  resgroup = 0
 }
 

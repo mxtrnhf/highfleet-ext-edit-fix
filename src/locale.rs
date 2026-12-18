@@ -1,8 +1,8 @@
 //! Localization of the extended editor's hardcoded captions.
 //!
 //! All editor strings are looked up first as `#KEY<TAB>value` locale lines from the mod's plain
-//! text files (`Modloader/ext_ed/`, `Modloader/hf_extended_editor/`, flat `Modloader/manual/`) and
-//! then through the vanilla language pack (`Gui_LookupStringByKey`). Keys are derived from the
+//! text files under `Modloader/assets/` and then through the vanilla language pack
+//! (`Gui_LookupStringByKey`). Keys are derived from the
 //! English caption (`MAIN TOOLS` -> `MAIN_TOOLS`, `SAVE/LOAD` -> `SAVE_LOAD`), with the older
 //! `EXED_<identifier>` keys kept as fallbacks. Values are raw single-byte glyph bytes (CP1251 for
 //! Russian) and are never UTF-8 round-tripped. Missing keys keep the original English caption and

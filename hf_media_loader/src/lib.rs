@@ -1,21 +1,40 @@
-//! Drag-and-drop media protocol for the mod's own `.res` files.
+//! Standalone `Media/media.res` Include loader for `Modloader/assets`.
 //!
 //! Portions adapted from `hf_manual` v0.1.0 (MIT, Copyright (c) 2026 Duumvir-hf).
 //!
-//! Scans the mod's asset folders for `*.res` files. Any missing `Include <relative path>` line is
-//! appended once to `<game>/Media/media.res` (backing it up first); the game must then be closed
-//! and relaunched because the engine only reads `media.res` during startup. The first launch
-//! intentionally freezes every other process thread and prints a notice until the user closes the
-//! game manually.
+//! Scans only `<game>/Modloader/assets` recursively for `*.res` files and appends any missing
+//! `Include <relative path>` line once to `<game>/Media/media.res` (backing it up first); the game
+//! must then be closed and relaunched because the engine only reads `media.res` during startup.
+//! The first launch intentionally freezes every other game thread and prints a notice until the
+//! user closes the game manually.
+
+highfleet_mod_api::export_logger!();
 
 use std::collections::BTreeSet;
+use std::ffi::{c_char, CStr};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const ASSET_DIRS: &[&str] = &["Modloader/ext_ed", "Modloader/hf_extended_editor"];
-const FLAT_MANUAL_DIR: &str = "Modloader/manual";
-const BACKUP_NAME: &str = "media.res.before-ext-ed";
+const ASSET_DIR: &str = "Modloader/assets";
+const MAX_ASSET_DEPTH: u8 = 16;
+const BACKUP_NAME: &str = "media.res.before-assets";
+
+#[no_mangle]
+unsafe extern "C" fn version(version: *const c_char) -> bool {
+    // SAFETY: Modloader supplies a NUL-terminated version string.
+    !version.is_null() && CStr::from_ptr(version).to_bytes() == b"Steam 1.163"
+}
+
+#[no_mangle]
+extern "C" fn init() -> bool {
+    match ensure_media_includes() {
+        Ok(true) => hold_until_closed(),
+        Ok(false) => {}
+        Err(error) => log::warn!("hf_media_loader: media.res protocol skipped: {error}"),
+    }
+    true
+}
 
 /// Game root derived from the running executable.
 fn game_root() -> Option<PathBuf> {
@@ -58,42 +77,24 @@ fn collect_res_files(directory: &Path, depth: u8, root: &Path, out: &mut Vec<Str
     }
 }
 
-/// Relative `Modloader/...` paths of every `.res` file this mod should include.
+/// Relative `Modloader/assets/...` paths of every `.res` file under the shared assets folder.
 fn asset_res_files(root: &Path) -> Vec<String> {
     let mut files = Vec::new();
-    for directory in ASSET_DIRS {
-        collect_res_files(&root.join(directory), 4, root, &mut files);
-    }
-    // Also accept .res files dropped flat into Modloader/manual/ (without module subdirectories).
-    let flat = root.join(FLAT_MANUAL_DIR);
-    if let Ok(entries) = fs::read_dir(&flat) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
-            let is_res = path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("res"));
-            if !is_res {
-                continue;
-            }
-            if let Ok(relative) = path.strip_prefix(root) {
-                files.push(relative.to_string_lossy().replace('\\', "/"));
-            }
-        }
-    }
+    collect_res_files(&root.join(ASSET_DIR), MAX_ASSET_DEPTH, root, &mut files);
     files.sort();
     files.dedup();
     files
 }
 
-/// Appends missing `Include` lines for this mod's `.res` files to `Media/media.res`.
+/// Appends missing `Include` lines for `Modloader/assets` `.res` files to `Media/media.res`.
 /// Returns `Ok(true)` when the file was modified; the caller must freeze until the game is closed.
-pub(crate) fn ensure_media_includes() -> Result<bool, String> {
+fn ensure_media_includes() -> Result<bool, String> {
     let root = game_root().ok_or_else(|| "cannot determine the game root".to_string())?;
-    let includes = asset_res_files(&root);
+    ensure_media_includes_at(&root)
+}
+
+fn ensure_media_includes_at(root: &Path) -> Result<bool, String> {
+    let includes = asset_res_files(root);
     if includes.is_empty() {
         return Ok(false);
     }
@@ -143,13 +144,13 @@ pub(crate) fn ensure_media_includes() -> Result<bool, String> {
         .map_err(|error| format!("cannot write {}: {error}", media_path.display()))?;
     file.flush().ok();
     for line in &missing {
-        log::info!("hf_extended_editor: media.res: appended Include {line}");
+        log::info!("hf_media_loader: media.res: appended Include {line}");
     }
     Ok(true)
 }
 
 /// Suspends every thread of this process except the current Modloader worker thread.
-pub(crate) fn freeze_other_threads() {
+fn freeze_other_threads() {
     use std::mem::size_of;
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -163,7 +164,7 @@ pub(crate) fn freeze_other_threads() {
     let self_thread = unsafe { GetCurrentThreadId() };
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
     if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
-        log::warn!("hf_extended_editor: could not snapshot threads for the intentional freeze");
+        log::warn!("hf_media_loader: could not snapshot threads for the intentional freeze");
         return;
     }
     let mut entry = THREADENTRY32 {
@@ -193,15 +194,15 @@ pub(crate) fn freeze_other_threads() {
         }
     }
     unsafe { CloseHandle(snapshot) };
-    log::info!("hf_extended_editor: intentional freeze suspended {suspended} game thread(s)");
+    log::info!("hf_media_loader: intentional freeze suspended {suspended} game thread(s)");
 }
 
 /// Prints the intentional-freeze notice, freezes the game, and parks this Modloader worker thread
 /// until the user closes the game manually.
-pub(crate) fn hold_until_closed() -> ! {
-    let message = "hf_extended_editor: Media/media.res was updated with the mod's .res Include \
-        lines. The game is now INTENTIONALLY FROZEN, not crashed: close the game manually, then \
-        launch it again so the engine parses the new media.";
+fn hold_until_closed() -> ! {
+    let message = "hf_media_loader: Media/media.res was updated with Modloader/assets .res \
+        Include lines. The game is now INTENTIONALLY FROZEN, not crashed: close the game \
+        manually, then launch it again so the engine parses the new media.";
     log::info!("{message}");
     {
         let mut out = std::io::stdout();
@@ -221,11 +222,82 @@ pub(crate) fn hold_until_closed() -> ! {
 mod tests {
     use super::*;
 
+    fn temp_root(name: &str) -> PathBuf {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!(
+            "hf_media_loader_{name}_{}_{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).expect("create temp root");
+        root
+    }
+
     #[test]
     fn include_paths_are_normalized() {
         assert_eq!(
-            normalize_include(".\\Modloader\\ext_ed\\ext_ed.res"),
-            "modloader/ext_ed/ext_ed.res"
+            normalize_include(".\\Modloader\\assets\\ext_ed.res"),
+            "modloader/assets/ext_ed.res"
         );
+    }
+
+    #[test]
+    fn scans_only_modloader_assets_recursively() {
+        let root = temp_root("scan");
+        let write = |relative: &str| {
+            let path = root.join(relative);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).expect("create parent");
+            }
+            fs::write(path, b"res").expect("write placeholder");
+        };
+        write("Modloader/assets/exted.res");
+        write("Modloader/assets/nested/extra.RES");
+        write("Modloader/assets/notes.txt");
+        write("Modloader/ext_ed/exted.res");
+        write("Modloader/hf_extended_editor/legacy.res");
+        write("Modloader/manual/Testmodule.res");
+        write("Modloader/assets_other/ignored.res");
+
+        let mut found = asset_res_files(&root);
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                "Modloader/assets/exted.res".to_string(),
+                "Modloader/assets/nested/extra.RES".to_string(),
+            ]
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn appends_missing_assets_includes_once_and_backs_up() {
+        let root = temp_root("append");
+        fs::create_dir_all(root.join("Modloader/assets")).expect("create assets");
+        fs::create_dir_all(root.join("Modloader/ext_ed")).expect("create old assets");
+        fs::create_dir_all(root.join("Media")).expect("create media dir");
+        fs::write(root.join("Modloader/assets/exted.res"), b"assets").expect("write assets res");
+        fs::write(root.join("Modloader/ext_ed/old.res"), b"old").expect("write old res");
+        let original = b"Include Media/Fnt/fonts.res\r\nInclude Modloader/ext_ed/old.res";
+        fs::write(root.join("Media/media.res"), original).expect("write media.res");
+
+        assert!(ensure_media_includes_at(&root).expect("first include pass updates"));
+        let updated = fs::read(root.join("Media/media.res")).expect("read media.res");
+        let text = String::from_utf8(updated).expect("utf8 media.res");
+        assert_eq!(
+            text.matches("Include Modloader/assets/exted.res").count(),
+            1
+        );
+        assert!(text.contains("Include Modloader/ext_ed/old.res"));
+        assert!(text.ends_with("Include Modloader/assets/exted.res\r\n"));
+        assert_eq!(
+            fs::read(root.join("Media/media.res.before-assets")).expect("read backup"),
+            original
+        );
+        assert!(!ensure_media_includes_at(&root).expect("second include pass is a no-op"));
+        fs::remove_dir_all(&root).ok();
     }
 }

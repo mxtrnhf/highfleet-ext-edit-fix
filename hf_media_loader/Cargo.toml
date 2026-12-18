@@ -1,0 +1,18 @@
+[package]
+name = "hf-media-loader"
+version = "0.1.0"
+edition = "2021"
+description = "Adds Modloader/assets .res files to Media/media.res for HighFleet Modloader."
+
+[lib]
+name = "hf_media_loader"
+crate-type = ["cdylib"]
+
+[dependencies]
+highfleet-mod-api = { git = "https://github.com/logdot/Highfleet-Modloader.git", tag = "v4.2.0-preview.1" }
+log = "0.4.28"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+] }

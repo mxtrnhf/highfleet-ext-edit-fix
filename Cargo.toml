@@ -4,6 +4,10 @@ version = "0.2.2"
 edition = "2021"
 description = "Standalone Extended Editor entry and exit for HighFleet Steam 1.163."
 
+[workspace]
+members = ["hf_media_loader"]
+resolver = "2"
+
 [lib]
 name = "hf_extended_editor"
 crate-type = ["cdylib"]

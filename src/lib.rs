@@ -5,7 +5,6 @@ mod image_ui;
 mod library_ui;
 mod locale;
 mod manual_ui;
-mod media;
 mod mem;
 mod menu;
 mod menu_ui;
@@ -55,11 +54,6 @@ unsafe extern "C" fn version(version: *const c_char) -> bool {
 
 #[no_mangle]
 extern "C" fn init() -> bool {
-    match media::ensure_media_includes() {
-        Ok(true) => media::hold_until_closed(),
-        Ok(false) => {}
-        Err(error) => log::warn!("hf_extended_editor: media.res protocol skipped: {error}"),
-    }
     // SAFETY: Modloader has accepted the executable version before init.
     match unsafe { install() } {
         Ok(()) => {

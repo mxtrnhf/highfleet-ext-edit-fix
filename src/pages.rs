@@ -1,13 +1,13 @@
 //! Locale data and manual pages for the extended editor.
 //!
 //! The mod reads the locale matching the game's `coreLanguage` setting (1 = Russian, 2 = English):
-//! `Modloader/ext_ed/exted_russian.seria` or `Modloader/ext_ed/exted_english.seria` (also searched
-//! under `Modloader/hf_extended_editor/`). Each file holds both the UI strings and the manual in
-//! localization-like lines: `#KEY<TAB>value`, `#PAGE_<n><TAB>rich-label markup`, `#TITLE<TAB>...`
-//! and `#GLOSS_<key><TAB>definition`. Values are single-byte glyph markup passed straight to the
-//! native rich-label layout; UTF-8 files are converted to the language's code page (CP1251 for
-//! Russian, CP1252 for English) automatically, and files already saved as single-byte text are read
-//! as-is. The old separate `manual.txt` / `locale.txt` files are no longer scanned.
+//! `Modloader/assets/exted_russian.seria` or `Modloader/assets/exted_english.seria`. Each file holds
+//! both the UI strings and the manual in localization-like lines: `#KEY<TAB>value`,
+//! `#PAGE_<n><TAB>rich-label markup`, `#TITLE<TAB>...` and `#GLOSS_<key><TAB>definition`. Values are
+//! single-byte glyph markup passed straight to the native rich-label layout; UTF-8 files are
+//! converted to the language's code page (CP1251 for Russian, CP1252 for English) automatically,
+//! and files already saved as single-byte text are read as-is. The old separate `manual.txt` /
+//! `locale.txt` files are no longer scanned.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::CStr;
@@ -42,7 +42,7 @@ pub(crate) fn locale_lookup(key: &str) -> Option<Vec<u8>> {
         .cloned()
 }
 
-const ASSET_DIRS: &[&str] = &["Modloader/ext_ed", "Modloader/hf_extended_editor"];
+const ASSET_DIRS: &[&str] = &["Modloader/assets"];
 const ENGLISH_LOCALE_FILE: &str = "exted_english.seria";
 const RUSSIAN_LOCALE_FILE: &str = "exted_russian.seria";
 /// Global `coreLanguage` dword: 1 = Russian, 2 = English (`LoadDialogue` 0x1402253a0 reads it).
@@ -414,8 +414,8 @@ fn fallback_data() -> ManualData {
 fn fallback_markup() -> Vec<u8> {
     let text = "{font=flash_large}{align=2}{color=4294967295}EXTENDED EDITOR MANUAL@12\
         {font=dinpro_16_med}{align=0}{max=820}\
-        Put the manual text and strings in Modloader/ext_ed/exted_english.seria or \
-        Modloader/ext_ed/exted_russian.seria: \
+        Put the manual text and strings in Modloader/assets/exted_english.seria or \
+        Modloader/assets/exted_russian.seria: \
         #PAGE_1<TAB>{font=flash_large}{align=2}{color=4294967295}Title@12{font=dinpro_16_med}{align=0}{max=820}Body text.@10\
         Page numbers are read in numeric order. Rich-label markup supports fonts, {align=...}, \
         {color=...}, {max=...}, {animation=...}, @ line breaks and {glossary=DISPLAY,GLOSS_KEY}.";
