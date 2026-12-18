@@ -1466,6 +1466,7 @@ omitted):
   mask target controls, flag toggles, a live SEARCH field and 13-row paged animation picker.
   Animation names come from the global sorted vector  x1403ef3b8..0x1403ef3c0 populated by
   Media_CollectAndSortNames  x1400d25e0 (same source as legacy ED_IMAGE_IMAGES). New
-  EXED_IMAGE_* captions added to both locale files + additions/tsv. menu_ui.rs now keeps the
-  MAIN TOOLS panel mesh fill off (BODY_MESH_RENDER=0), removing the gray rectangle while keeping
-  the drag hitbox and title.
+  EXED_IMAGE_* captions added to both locale files + additions/tsv. `menu_ui.rs` restores the
+  translucent MAIN TOOLS mesh fill (`BODY_MESH_RENDER=1`, `0x30ffffff`) and strips the
+  `{glossary=...}` link markup from the title caption (it drew the gray capsule/outline behind
+  MAIN TOOLS) while keeping the drag hitbox and title.

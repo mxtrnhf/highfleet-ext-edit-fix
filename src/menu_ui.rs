@@ -4,8 +4,8 @@
 //! with the old `gui_std` distortion button look. This module keeps those exact live elements (and
 //! their identifiers and links, so native click/drag handling keeps working), removes the custom
 //! paper/question-mark textures from the editor UI, keeps the native default gray buttons in a
-//! vertical 4:1-width stack below a separate glossary-capable title, and shrinks the transparent
-//! panel hitbox so accidental grabs are less likely. Dragging moves the title along with the panel.
+//! vertical 4:1-width stack below a separate glossary-capable title, and shrinks the panel hitbox
+//! to a translucent 230x120 drag box so accidental grabs are less likely. Dragging moves the title along with the panel.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,6 +25,8 @@ const NEW_PART_NAME: &[u8] = b"EXED_NEW_PART\0";
 
 /// Sensible menu grab-box size instead of the legacy 500x90 strip.
 const PANEL_SIZE: (f32, f32) = (230.0, 120.0);
+/// Subtle translucent white fill showing the drag hitbox (ARGB, alpha ~19%).
+const DRAG_BOX_COLOR: u32 = 0x30ff_ffff;
 /// Screen-centre position of the menu panel (top-left area, 20 px from the left edge).
 const PANEL_CENTER: (f32, f32) = (-825.0, -476.0);
 
@@ -65,6 +67,33 @@ fn printable(bytes: &[u8]) -> String {
         }
     }
     text
+}
+
+/// Replaces `{glossary=DISPLAY,KEY}` with its display text so the MAIN TOOLS title renders plain
+/// instead of getting the glossary-link capsule/outline behind it.
+fn strip_glossary_links(input: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(input.len());
+    let mut index = 0;
+    while index < input.len() {
+        if input[index] == b'{' {
+            if let Some(offset) = input[index..].iter().position(|&byte| byte == b'}') {
+                let end = index + offset;
+                let inside = &input[index + 1..end];
+                if let Some(rest) = inside.strip_prefix(b"glossary=") {
+                    let display_end = rest
+                        .iter()
+                        .position(|&byte| byte == b',')
+                        .unwrap_or(rest.len());
+                    out.extend_from_slice(&rest[..display_end]);
+                    index = end + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(input[index]);
+        index += 1;
+    }
+    out
 }
 
 /// Restyles the legacy main-tools elements after the editor GUI was built.
@@ -250,9 +279,10 @@ fn restyle_panel(gui: usize, caption: &[u8]) {
 
     engine::resize_gui(gui, PANEL_SIZE.0, PANEL_SIZE.1);
     engine::place(gui, PANEL_CENTER.0, PANEL_CENTER.1);
-    // Keep the legacy Panel's transparent look: no mesh polygon fill behind the title.
+    // Draw the translucent light mesh rectangle behind the whole MAIN TOOLS section.
     unsafe {
-        mem::write::<u8>(gui + engine::BODY_MESH_RENDER, 0);
+        mem::write::<u8>(gui + engine::BODY_MESH_RENDER, 1);
+        mem::write::<u32>(gui + engine::BODY_MESH_COLOR, DRAG_BOX_COLOR);
     }
     PANEL.store(gui, Ordering::Relaxed);
     engine::gui_load(gui);
@@ -277,13 +307,14 @@ fn restyle_panel(gui: usize, caption: &[u8]) {
             clickable: false,
         })
     };
+    let title_caption = strip_glossary_links(caption);
     if let Some(title) = title {
         TITLE.store(title, Ordering::Relaxed);
         LAST_TITLE_X.store(title_position.0.to_bits() as usize, Ordering::Relaxed);
         LAST_TITLE_Y.store(title_position.1.to_bits() as usize, Ordering::Relaxed);
-        let mut markup = Vec::with_capacity(TITLE_STYLE.len() + caption.len());
+        let mut markup = Vec::with_capacity(TITLE_STYLE.len() + title_caption.len());
         markup.extend_from_slice(TITLE_STYLE);
-        markup.extend_from_slice(caption);
+        markup.extend_from_slice(&title_caption);
         // Scale the MAIN TOOLS caption to 0.8x (layout and draw both use GUI_FONT_SCALE, while
         // Text_DrawRichLabel multiplies it by BODY_SCALE_X/Y which stays 1.0).
         unsafe { mem::write::<f32>(title + engine::GUI_FONT_SCALE, TITLE_SCALE) };
@@ -379,5 +410,23 @@ fn raise_glossary_children(gui: usize) {
         log::info!(
             "hf_extended_editor: main tools raised {raised} GL_GLOSSARY child(ren) of {gui:#x}"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_glossary_links_keeps_display_text() {
+        assert_eq!(
+            strip_glossary_links(b"{glossary=MAIN TOOLS,GLOSS_MAIN_TOOLS}"),
+            b"MAIN TOOLS"
+        );
+        assert_eq!(
+            strip_glossary_links(b"before {glossary=TEXT,KEY} after"),
+            b"before TEXT after"
+        );
+        assert_eq!(strip_glossary_links(b"plain"), b"plain");
     }
 }
