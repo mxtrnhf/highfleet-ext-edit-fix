@@ -28,6 +28,14 @@ Press **Enter** to save to `Libraries/OL.seria`, or **Escape** to cancel.
 This price applies to the entire part type. If a save fails, check the
 Modloader log.
 
+This DLL also includes the merged `hf_multi_joint` v1.1.0 fixes, so a hull block can carry several
+gimballed parts (engines, guns, legs) and every attached part counts as connected to the power
+grid; a generator outside a ferma also supplies the ship.
+Add extra joint slots (`m_type=2003` on small blocks, `2019` on 4x4 blocks) to the block's
+`m_slots` in `Libraries/parts.seria` as before.
+Remove or disable the separate `hf_multi_joint.dll` when installing this mod; both patches are
+always on and need no config file.
+
 ## Development
 
 ```sh
@@ -44,3 +52,4 @@ Built on logdot's [Highfleet-Modloader](https://github.com/logdot/Highfleet-Modl
 [patchy-rs](https://github.com/logdot/patchy-rs), and
 [highfleet-rs](https://github.com/logdot/highfleet-rs).
 Manual GUI code is adapted from `hf_manual` (MIT, Copyright (c) 2026 Duumvir-hf); see `LICENSE.hf_manual`.
+Multi-joint fixes are merged from `hf_multi_joint` v1.1.0 (MIT, Copyright (c) 2026 Duumvir-hf).

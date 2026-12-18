@@ -10,6 +10,7 @@ mod menu;
 mod menu_ui;
 mod mesh_ui;
 mod modal;
+mod multi_joint;
 mod pages;
 mod parts;
 mod price;
@@ -710,5 +711,7 @@ unsafe fn install() -> patchy::Result {
         );
     }
     price::install(&mut patches)?;
+    // Merged hf_multi_joint v1.1.0: per-slot mount rules + power-grid connectivity.
+    multi_joint::install(&mut patches);
     patches.install_permanently()
 }
