@@ -196,16 +196,33 @@ pub(crate) unsafe extern "C" fn commit_property_edit(owner: usize, gui: usize) {
     // after backspaces only uses the visible text.
     unsafe { refresh_value_from_text(gui) };
     let value = unsafe { gui_norm_value(gui) };
-    let body_states = unsafe { capture_body_states() };
-    let before = unsafe { bodies_snapshot() };
+    let is_mesh_field = crate::session_active() && crate::mesh_ui::owns_field(gui);
+    let body_states = if is_mesh_field {
+        Vec::new()
+    } else {
+        unsafe { capture_body_states() }
+    };
+    let before = if is_mesh_field {
+        String::new()
+    } else {
+        unsafe { bodies_snapshot() }
+    };
     // SAFETY: The call site passes the native owner and GUI pointers unchanged.
     unsafe { commit(owner, gui) };
-    let after = unsafe { bodies_snapshot() };
+    let after = if is_mesh_field {
+        String::new()
+    } else {
+        unsafe { bodies_snapshot() }
+    };
     log::info!(
         "hf_extended_editor: commit id='{identifier}' value={value} (field_value={old_value}) before:{before} after:{after}"
     );
 
     if !crate::session_active() {
+        return;
+    }
+    if is_mesh_field {
+        crate::mesh_ui::commit_field(gui, value);
         return;
     }
 
@@ -606,9 +623,15 @@ unsafe fn selected_bodies() -> Vec<usize> {
     let count = (end - begin) / SELECTION_STRIDE;
     for index in 0..count {
         let body = mem::pointer(begin + index * SELECTION_STRIDE + SELECTION_BODY);
-        if body != 0 {
-            bodies.push(body);
+        if body == 0 {
+            continue;
         }
+        // Selectable GUI elements (e.g. ED_MESH_PIN in GEOMETRY mode) share the Body class low
+        // bits but set the GUI code bit; they are not part Bodies and must not reach Stats code.
+        if mem::u32_or(body + GUI_CODE_MASK_OFFSET, 0) & GUI_CODE_MASK == GUI_CODE_MASK {
+            continue;
+        }
+        bodies.push(body);
     }
     bodies
 }

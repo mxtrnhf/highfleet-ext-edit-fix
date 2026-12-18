@@ -274,3 +274,19 @@ Example file line (real TAB between key and value):
 ## Glossary markup
 
 Vanilla rich-label markup `{glossary=DISPLAY TEXT,GLOSS_KEY}` is parsed by the native layout used by manual pages and any string written as a rich label. The definition can come from either the game language pack (`#GLOSS_KEY<TAB>definition`) or the mod text files (`#GLOSS_KEY<TAB>definition`). While the extended editor session is active, a `GLOSS_*` key defined in the mod text files overrides the language-pack entry (hooked at `Gui_LookupStringByKey+0x6`, after `hf_events`' entry detour). Clicking/hovering the blue link uses the engine's `GL_GLOSSARY` path.
+
+### GEOMETRY point tools (probe59)
+
+| Key | English | Identifier / use |
+|---|---|---|
+| `EXED_MESH_SECTION` | `POINT TOOLS` | GEOMETRY section header |
+| `EXED_MESH_POINT` | `POINT` | selected point index label prefix |
+| `EXED_MESH_X` | `X` | point local X caption |
+| `EXED_MESH_Y` | `Y` | point local Y caption |
+| `EXED_MESH_MEASURE` | `AREA / PERIMETER` | measure button caption |
+| `EXED_MESH_AREA` | `AREA` | area result prefix |
+| `EXED_MESH_PERIMETER` | `PERIMETER` | perimeter result prefix |
+| `EXED_MESH_UNIT2` | `mesh units^2` | area raw unit suffix |
+| `EXED_MESH_BLOCK2` | `blocks^2` | area block unit suffix |
+| `EXED_MESH_UNIT1` | `mesh units` | perimeter raw unit suffix |
+| `EXED_MESH_BLOCK1` | `blocks` | perimeter block unit suffix |

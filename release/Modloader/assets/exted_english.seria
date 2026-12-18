@@ -340,3 +340,14 @@
 #EXED_CLEAR_SHIPS_WARNING	Remove all placed ships and parts from the editor? This cannot be undone.
 #EXED_DISCLAIMER_WARNING	The Extended Editor is an experimental modding tool. It can corrupt saves, profiles and libraries. Use it at your own risk.
 #EXED_IMAGE_ADVANCED	ADVANCED
+#EXED_MESH_SECTION	POINT TOOLS
+#EXED_MESH_POINT	POINT
+#EXED_MESH_X	X
+#EXED_MESH_Y	Y
+#EXED_MESH_MEASURE	AREA / PERIMETER
+#EXED_MESH_AREA	AREA
+#EXED_MESH_PERIMETER	PERIMETER
+#EXED_MESH_UNIT2	mesh units^2
+#EXED_MESH_BLOCK2	blocks^2
+#EXED_MESH_UNIT1	mesh units
+#EXED_MESH_BLOCK1	blocks

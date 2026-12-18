@@ -8,6 +8,7 @@ mod manual_ui;
 mod mem;
 mod menu;
 mod menu_ui;
+mod mesh_ui;
 mod modal;
 mod pages;
 mod parts;
@@ -142,6 +143,7 @@ unsafe extern "C" fn finish_title_menu() {
     stats::save_on_exit();
     library_ui::cleanup();
     image_ui::cleanup();
+    mesh_ui::cleanup();
     modal::reset();
     menu::add_title_button();
 }
@@ -194,6 +196,9 @@ unsafe extern "C" fn handle_click(gui: usize, button: u32) -> bool {
     if session_active() && image_ui::handle_click(gui, button) {
         return true;
     }
+    if session_active() && mesh_ui::handle_click(gui, button) {
+        return true;
+    }
     session_active()
         && [c"ED_SHPWRK_EXIT", c"EDITOR_EXIT_YES", c"SCR_ED_RUN"]
             .iter()
@@ -218,6 +223,7 @@ unsafe extern "C" fn initialize_editor(menu_mode: u8, reset_view: u8, constructo
         library_ui::on_editor_gui();
         saveload_ui::on_editor_gui();
         image_ui::on_editor_gui();
+        mesh_ui::on_editor_gui();
         modal::on_editor_entry();
     }
 }
@@ -233,6 +239,7 @@ unsafe extern "C" fn editor_label_pass_pre() {
         library_ui::tick();
         locale::refresh_dynamic_captions();
         image_ui::tick();
+        mesh_ui::tick();
     }));
 }
 

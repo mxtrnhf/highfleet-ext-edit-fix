@@ -150,3 +150,14 @@ EXED_IMAGE_MATCHES	MATCHES	EXED_IMAGE_MATCHES	IMAGE animation search count suffi
 EXED_CLEAR_SHIPS_WARNING	Remove all placed ships and parts from the editor? This cannot be undone.	EXED_CLEAR_SHIPS_WARNING	CLEAR SHIPS confirmation dialog text
 EXED_DISCLAIMER_WARNING	The Extended Editor is an experimental modding tool. It can corrupt saves, profiles and libraries. Use it at your own risk.	EXED_DISCLAIMER_WARNING	first-entry disclaimer dialog text
 EXED_IMAGE_ADVANCED	ADVANCED	EXED_IMAGE_ADVANCED	IMAGE tab collapsible ADVANCED tools header
+EXED_MESH_SECTION	POINT TOOLS	EXED_MESH_SECTION	GEOMETRY new point tools section header
+EXED_MESH_POINT	POINT	EXED_MESH_POINT_INDEX	GEOMETRY selected mesh point index prefix
+EXED_MESH_X	X	EXED_MESH_POINT_X	GEOMETRY point local X field caption
+EXED_MESH_Y	Y	EXED_MESH_POINT_Y	GEOMETRY point local Y field caption
+EXED_MESH_MEASURE	AREA / PERIMETER	EXED_MESH_MEASURE	GEOMETRY area/perimeter button caption
+EXED_MESH_AREA	AREA	EXED_MESH_AREA_RESULT	GEOMETRY area result label prefix
+EXED_MESH_PERIMETER	PERIMETER	EXED_MESH_PERIM_RESULT	GEOMETRY perimeter result label prefix
+EXED_MESH_UNIT2	mesh units^2	EXED_MESH_AREA_RESULT	GEOMETRY area raw mesh-unit suffix
+EXED_MESH_BLOCK2	blocks^2	EXED_MESH_AREA_RESULT	GEOMETRY area block-unit suffix
+EXED_MESH_UNIT1	mesh units	EXED_MESH_PERIM_RESULT	GEOMETRY perimeter raw mesh-unit suffix
+EXED_MESH_BLOCK1	blocks	EXED_MESH_PERIM_RESULT	GEOMETRY perimeter block-unit suffix
