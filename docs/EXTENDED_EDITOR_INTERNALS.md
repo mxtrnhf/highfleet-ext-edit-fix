@@ -1471,3 +1471,44 @@ omitted):
   element's constructor-default `gui_std*` background strings/sprites before laying out its rich
   `{glossary=...}` caption (the default backgrounds drew the gray capsule behind MAIN TOOLS;
   the glossary markup itself is kept).
+
+## Warnings / disclaimer modal dialogs (2026-12-18, probe54)
+
+- **Native warning lookup (Ghidra + user data):** regular editor warning messages are localizable
+  strings (`english.seria`/`russian.seria` in `dialogdecoder`): lines 3518-3521 are
+  `CONSTRUCTOR_EXIT`, `CONSTRUCTOR_RESET`, `CONSTRUCTOR_LOAD`, `CONSTRUCTOR_OVERWRITE`; lines
+  3522-3523 (`TO_EDITOR_BUTTON`, `CONSTRUCTOR`) are unused. `Editor_HandleEscapeKey` `0x14018a0fb`
+  xrefs `CONSTRUCTOR_EXIT`; `GUI_ClickFunc` xrefs `CONSTRUCTOR_RESET` at `0x14013d6b1`,
+  `CONSTRUCTOR_OVERWRITE` at `0x14013cf5d`, `CONSTRUCTOR_LOAD` at `0x14013d376`.
+- `Gui_CreateConfirmDialog` `0x1401c32b0` signature (from call sites/decompile):
+  `(EscadraName *name, EscadraName *text, const char *okKey, const char *noKey)`.
+  It first calls `Gui_DestroyElementsByName(name)` then creates root GUI children
+  `<name>_BLACK` (full-screen shade, `meshRender=1`, `meshColor=0xff555555`, opacity 0.5,
+  stage 0x45), `<name>_PNL` (centred panel, with `<name>_TXT` rich-label child) and
+  `<name>_YES` / `<name>_NO` buttons. Button captions come from `Gui_LookupStringByKey` on
+  `okKey`/`noKey` (native keys `OK_BUTTON` / `CANCEL_BUTTON` exist at english.seria 110/111);
+  buttons use `align=2`, fontcolor `0xffe2d7b3`. Regular editor passes warning text as an
+  EscadraName containing markup prefix `{max=265}{font=dinpro_16_med}{color=4293056435}{align=2}`
+  (`0xffe2d7b3` is appended as decimal by `Text_RightPadInteger`) + localized message.
+- `Gui_DestroyElementsByName` `0x1401a9420(const char *prefix)` -> `Gui_FindElements(prefix, &vec,
+  false)` prefix-matches and kills each GUI via vtable +0x48. Regular dialog names:
+  `EDITOR_EXIT` (ESC; click ids `EDITOR_EXIT_YES`/`EDITOR_EXIT_NO`; YES destroys prefix then calls
+  `0x140211220`, which our mod hooks with `exit_editor`), `EDITOR_RESET`, `EDITOR_LOAD`,
+  `EDITOR_OVERWRITE` (+ `_YES`/`_NO` click ids in `GUI_ClickFunc`).
+- Mod probe54 (`src/modal.rs`): reuse `Gui_CreateConfirmDialog` directly with dialog prefixes
+  `EXED_CLEAR_SHIPS_CONFIRM` and `EXED_DISCLAIMER_CONFIRM` (children `_YES`/`_NO` handled in our
+  `lib.rs::handle_click` before native `GUI_ClickFunc`). While a modal is active all clicks are
+  consumed (underlying controls blocked) except `EDITOR_EXIT_YES/NO` which pass through to the
+  existing native/exit handling. `OK_BUTTON`/`CANCEL_BUTTON` native labels become OK/CANCEL (en)
+  or ДА/ОТМЕНА (ru) automatically.
+- CLEAR SHIPS (`actions.rs`) now opens `EXED_CLEAR_SHIPS_CONFIRM` instead of clearing immediately;
+  only `EXED_CLEAR_SHIPS_CONFIRM_YES` runs `actions::run_clear_ships_safely()` (destroy dialog
+  first; cancel destroys dialog only). Warning text key `EXED_CLEAR_SHIPS_WARNING`.
+- First-entry disclaimer (`modal::on_editor_entry` called after all `on_editor_gui` in
+  `initialize_editor`): if `Config.ini` lacks `EXTENDED_EDITOR_ACCEPTED=1`, show
+  `EXED_DISCLAIMER_CONFIRM` with localized key `EXED_DISCLAIMER_WARNING`; OK calls
+  `config::mark_accepted()` (byte-level `Config.ini` editor: updates/adds
+  `EXTENDED_EDITOR_ACCEPTED=1` preserving other lines and line endings; handles missing file and
+  logs failures) and closes; CANCEL destroys dialog, clears modal state and calls `exit_editor`
+  (return to title; next entry asks again). `Config.ini` read/write uses relative path (game root,
+  same CWD as `Data/Levels` checks).

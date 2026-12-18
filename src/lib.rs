@@ -1,5 +1,6 @@
 mod actions;
 mod captions;
+mod config;
 mod engine;
 mod image_ui;
 mod library_ui;
@@ -9,6 +10,7 @@ mod media;
 mod mem;
 mod menu;
 mod menu_ui;
+mod modal;
 mod pages;
 mod parts;
 mod price;
@@ -112,7 +114,7 @@ unsafe fn enter_editor() {
     log::info!("hf_extended_editor: opening editor with transient profile");
 }
 
-unsafe extern "C" fn exit_editor() -> bool {
+pub(crate) unsafe extern "C" fn exit_editor() -> bool {
     if !session_active() {
         return false;
     }
@@ -146,6 +148,7 @@ unsafe extern "C" fn finish_title_menu() {
     stats::save_on_exit();
     library_ui::cleanup();
     image_ui::cleanup();
+    modal::reset();
     menu::add_title_button();
 }
 
@@ -177,6 +180,9 @@ unsafe extern "C" fn handle_click(gui: usize, button: u32) -> bool {
         if button == 1 {
             exit_editor();
         }
+        return true;
+    }
+    if session_active() && modal::handle_click(gui, button) {
         return true;
     }
     if session_active() && actions::handle_click(gui, button) {
@@ -218,6 +224,7 @@ unsafe extern "C" fn initialize_editor(menu_mode: u8, reset_view: u8, constructo
         library_ui::on_editor_gui();
         saveload_ui::on_editor_gui();
         image_ui::on_editor_gui();
+        modal::on_editor_entry();
     }
 }
 

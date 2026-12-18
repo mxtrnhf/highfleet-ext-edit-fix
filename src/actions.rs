@@ -92,6 +92,12 @@ pub(crate) fn handle_click(element: usize, button: u32) -> bool {
     if button != 1 {
         return true;
     }
+    if let Action::ClearShips = action {
+        if !crate::modal::open_clear_ships_confirm() {
+            log::error!("hf_extended_editor: CLEAR SHIPS confirmation unavailable; action aborted");
+        }
+        return true;
+    }
     let result = catch_unwind(AssertUnwindSafe(|| unsafe { run(action) }));
     match result {
         Ok(Ok(())) => {}
@@ -101,6 +107,16 @@ pub(crate) fn handle_click(element: usize, button: u32) -> bool {
         Err(_) => log::error!("hf_extended_editor: {:?} action panicked", action),
     }
     true
+}
+
+/// Runs the confirmed CLEAR SHIPS action from the modal dialog, containing any panic.
+pub(crate) fn run_clear_ships_safely() {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe { clear_ships() }));
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => log::error!("hf_extended_editor: ClearShips failed: {error}"),
+        Err(_) => log::error!("hf_extended_editor: ClearShips action panicked"),
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
