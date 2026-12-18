@@ -88,7 +88,9 @@ pub fn save_price(oid: &[u8], expected: i32, new_price: i32) -> Result<(), Strin
         PriceField::Omitted { .. } => 0,
     };
     if original != expected {
-        return Err("disk price differs from the loaded price; restart HighFleet before editing".into());
+        return Err(
+            "disk price differs from the loaded price; restart HighFleet before editing".into(),
+        );
     }
 
     let temp = format!("{LIBRARY}.hf_ext_edit_{}.tmp", std::process::id());
@@ -125,7 +127,8 @@ pub fn save_price(oid: &[u8], expected: i32, new_price: i32) -> Result<(), Strin
                 return Err("OL.seria changed while the edit was being saved".into());
             }
             file.clear();
-            fs::rename(temp, LIBRARY).map_err(|error| format!("could not replace OL.seria: {error}"))
+            fs::rename(temp, LIBRARY)
+                .map_err(|error| format!("could not replace OL.seria: {error}"))
         });
     if result.is_err() {
         let _ = fs::remove_file(temp);

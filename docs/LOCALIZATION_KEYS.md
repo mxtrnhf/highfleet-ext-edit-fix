@@ -1,7 +1,26 @@
 # Extended Editor localization keys
 
-All strings are looked up through the vanilla language pack (`Gui_LookupStringByKey`).
-Values are single-byte glyph bytes: CP1252 in `english.seria`, CP1251 in `russian.seria`.
+Captions are resolved in this order:
+
+1. the mod's locale files (`Modloader/ext_ed/exted_<language>.seria`, also `Modloader/hf_extended_editor/`
+   recursively): `#KEY<TAB>value`,
+2. the vanilla language pack (`Gui_LookupStringByKey`),
+3. the original English caption, with a one-time `missing localization key '<key>'` warning.
+
+For each caption the lookup order is: explicit semantic key (custom widgets) -> semantic key derived
+from the English caption (`MAIN TOOLS` -> `MAIN_TOOLS`, `POWER NEED` -> `POWER_NEED`) -> legacy
+`EXED_*` key. Values are raw single-byte glyph bytes: `pages.rs` converts UTF-8 files to CP1251 for
+Russian or CP1252 for English, and reads files already stored as single-byte text as-is. Rich-label
+values may include `{font=...}`, `{color=...}`, `{max=...}` and `{glossary=DISPLAY,GLOSS_KEY}` markup.
+All captions can carry markup: PROPERTIES headers/field names/extra labels/buttons/panel title, MAIN
+TOOLS title/buttons, manual panel/buttons/status, library tabs/categories/search labels, save/load
+panel title/buttons/captions, and native `ED_*` captions (buttons, text-field captions, sliders,
+panel titles) whose value contains `{`. Plain values stay plain and dynamic captions re-convert when
+the resolved value changes.
+
+The **UI labels** table below lists the legacy `EXED_*` keys for native `ED_*` elements. The mod now
+also supplies the caption-derived semantic key for every one of them in both locale files, so either
+spelling resolves.
 
 ## UI labels
 
@@ -131,20 +150,95 @@ Values are single-byte glyph bytes: CP1252 in `english.seria`, CP1251 in `russia
 | `EXED_IMAGE_RENDERMESH_UNSET` | `UNSET` | (dynamic caption) |
 | `EXED_IMAGE_RENDERMESH_ON` | `MESH ON` | (dynamic caption) |
 | `EXED_IMAGE_RENDERMESH_OFF` | `MESH OFF` | (dynamic caption) |
-| `EXED_ITEM_UNDEF` | `ITEM_UNDEF` | (drawn literal) |
 | `EXED_COMBAT_VALUE` | `COMBAT VALUE` | (drawn literal) |
 | `EXED_DOCK_A` | `DOCK A` | (drawn literal) |
 | `EXED_DOCK_B` | `DOCK B` | (drawn literal) |
 | `EXED_DOCK_C` | `DOCK C` | (drawn literal) |
 
 
+## Custom extended-editor keys
+
+The library tabs/categories, search row, manual buttons and properties accordion use their own keys.
+Every entry is present in `exted_english.seria` and `exted_russian.seria`, with both the semantic key
+and the legacy `EXED_*` alias.
+
+| Area | Semantic key | Legacy alias | English | Русский |
+|---|---|---|---|---|
+| Library tabs | `PART_MENUS` | `EXED_LIB_TAB_MENUS` | `PART MENUS` | `МЕНЮ ДЕТАЛЕЙ` |
+| Library tabs | `NEW_PARTS` | `EXED_LIB_TAB_NEW` | `NEW PARTS` | `НОВЫЕ ДЕТАЛИ` |
+| Library tabs | `OTHER_PARTS` | `EXED_LIB_TAB_OTHER` | `OTHER PARTS` | `ПРОЧИЕ ДЕТАЛИ` |
+| Library tabs | `ALL_PARTS` | `EXED_LIB_TAB_ALL` | `ALL PARTS` | `ВСЕ ДЕТАЛИ` |
+| Library search | `SEARCH` | `EXED_LIB_SEARCH_LABEL` | `SEARCH` | `ПОИСК` |
+| Library search | `SEARCH_CLEAR` | `EXED_LIB_SEARCH_CLEAR` | `X` | `X` |
+| Category | `HULL` | `EXED_LIB_CAT_HULL` | `HULL` | `КОРПУС` |
+| Category | `ARMOR` | `EXED_LIB_CAT_ARMOR` | `ARMOR` | `БРОНЯ` |
+| Category | `FUEL` | `EXED_LIB_CAT_FUEL` | `FUEL` | `ТОПЛИВО` |
+| Category | `AMMO` | `EXED_LIB_CAT_AMMO` | `AMMO` | `БОЕКОМПЛЕКТ` |
+| Category | `LEG` | `EXED_LIB_CAT_LEG` | `LEG` | `ШАССИ` |
+| Category | `ENGINES` | `EXED_LIB_CAT_ENGINES` | `ENGINES` | `ДВИГАТЕЛИ` |
+| Category | `GUNS` | `EXED_LIB_CAT_GUNS` | `GUNS` | `АРТИЛЛЕРИЯ` |
+| Category | `SENSORS` | `EXED_LIB_CAT_SENSORS` | `SENSORS` | `СЕНСОРЫ` |
+| Category | `EXPENDABLES` | `EXED_LIB_CAT_EXPENDABLES` | `EXPENDABLES` | `ВООРУЖЕНИЕ` |
+| Category | `CRAFTS` | `EXED_LIB_CAT_CRAFTS` | `CRAFTS` | `АВИАЦИЯ` |
+| Category | `DEFENCE` | `EXED_LIB_CAT_DEFENCE` | `DEFENCE` | `ЗАЩИТА` |
+| Category | `GENERATORS` | `EXED_LIB_CAT_GENERATORS` | `GENERATORS` | `ГЕНЕРАТОРЫ` |
+| Category | `QUARTERS` | `EXED_LIB_CAT_QUARTERS` | `QUARTERS` | `КАЮТЫ` |
+| Category | `EMERGENCY` | `EXED_LIB_CAT_EMERGENCY` | `EMERGENCY` | `АВАРИЙНЫЕ` |
+| Properties header | `PROP_SECTION_COLLISION` | `EXED_PROP_SECTION_1` | `1. COLLISION & MODULE TAGS` | `1. СТОЛКНОВЕНИЯ И ТЕГИ МОДУЛЕЙ` |
+| Properties header | `PROP_SECTION_IDENTITY` | `EXED_PROP_SECTION_2` | `2. IDENTITY` | `2. ИДЕНТИФИКАЦИЯ` |
+| Properties header | `PROP_SECTION_OL_STATS` | `EXED_PROP_SECTION_3` | `3A. {glossary=OL.SERIA,GLOSS_OL_SERIA} - SHARED PART STATS` | `3A. {glossary=OL.SERIA,GLOSS_OL_SERIA} - ОБЩИЕ ХАРАКТЕРИСТИКИ ДЕТАЛИ` |
+| Properties header | `PROP_SECTION_BODY_PHYSICS` | `EXED_PROP_SECTION_4` | `3B. {glossary=PARTS.SERIA,GLOSS_PARTS_SERIA} - BODY PHYSICS` | `3B. {glossary=PARTS.SERIA,GLOSS_PARTS_SERIA} - ФИЗИКА ТЕЛА` |
+| Properties header | `PROP_SECTION_LOGIC` | `EXED_PROP_SECTION_5` | `4. LOGIC, TRANSFORM & PLACEMENT` | `4. ЛОГИКА, ТРАНСФОРМАЦИЯ И РАЗМЕЩЕНИЕ` |
+| Properties label | `RESOURCES` | `EXED_PROP_RESOURCES` | `RESOURCES` | `РЕСУРСЫ` |
+| Properties label | `EDITOR_LOGIC_LIST` | `EXED_PROP_EDITOR_LOGIC_LIST` | `EDITOR LOGIC LIST` | `СПИСОК ЛОГИКИ РЕДАКТОРА` |
+| Properties field | `POWER_NEED` | `EXED_PROP_POWER_NEED` | `POWER NEED` | `НУЖНА МОЩН.` |
+| Properties field | `POWER_PRI` | `EXED_PROP_POWER_PRIORITY` | `POWER PRI` | `ПРИОР. МОЩН.` |
+| Properties field | `AMMO_BOX` | `EXED_PROP_AMMOBOX` | `AMMO BOX` | `БОЕУКЛАДКА` |
+| Properties field | `AMMO_NEED` | `EXED_PROP_AMMOBOX_NEED` | `AMMO NEED` | `НУЖНО БК` |
+| Properties field | `AMMO_PRI` | `EXED_PROP_AMMOBOX_PRI` | `AMMO PRI` | `ПРИОР. БК` |
+| Properties field | `FUEL_NEED` | `EXED_PROP_FUEL_NEED` | `FUEL NEED` | `НУЖНО ТОПЛ.` |
+| Main tools button | `NEW_SHIP` | `EXED_NEW_SHIP` | `NEW SHIP` | `НОВЫЙ КОРАБЛЬ` |
+| Main tools button | `CLEAR_SHIPS` | `EXED_CLEAR_SHIPS` | `CLEAR SHIPS` | `ОЧИСТИТЬ ФЛОТ` |
+| Main tools button | `NEW_PART` | `EXED_NEW_PART` | `NEW PART` | `НОВАЯ ДЕТАЛЬ` |
+| Save/load board | `SAVE_SHIP` | `EXED_SAVE_SHIP` | `SAVE SHIP` | `СОХРАНИТЬ КОРАБЛЬ` |
+| Save/load board | `LOAD_SHIP` | `EXED_LOAD_SHIP` | `LOAD SHIP` | `ЗАГРУЗИТЬ КОРАБЛЬ` |
+| Manual buttons | `MANUAL_PREV` | `EXED_MANUAL_PREV` | `PREV` | `НАЗАД` |
+| Manual buttons | `MANUAL_NEXT` | `EXED_MANUAL_NEXT` | `NEXT` | `ВПЕРЁД` |
+| Manual buttons | `MANUAL_CLOSE` | `EXED_MANUAL_CLOSE` | `X` | `X` |
+
+The `EXED_*` aliases are tried after the semantic key, so translating either spelling works. The
+`EXED_*` entries for all native `ED_*` elements are in `docs/localization_keys.tsv`.
+
+## Glossary entries
+
+`exted_english.seria` and `exted_russian.seria` define `GLOSS_MAIN_TOOLS`, `GLOSS_OL_SERIA` and
+`GLOSS_PARTS_SERIA` for the built-in `{glossary=...}` links. Add more `#GLOSS_<KEY><TAB>definition`
+lines for custom rich-label links; `GLOSS_*` keys defined in the mod files override the vanilla pack
+while the extended editor is active.
+
 ## Units and dynamic captions
 
-`EXED_UNIT_BLOCKS`, `EXED_UNIT_PX`, `EXED_UNIT_POINTS`, `EXED_UNIT_KG_M3` are suffixes appended to values; keep the leading space in their translations (for example `" blocks"`).
+The note suffixes are `UNIT_BLOCKS`, `UNIT_PX`, `UNIT_POINTS`, `UNIT_KG_M3` (legacy aliases
+`EXED_UNIT_BLOCKS`, `EXED_UNIT_PX`, `EXED_UNIT_POINTS`, `EXED_UNIT_KG_M3`). They are appended to
+values; keep the leading space in their translations (for example `" blocks"`).
 
-`EXED_IMAGE_MASK` (`SET MASK`), `EXED_IMAGE_MASK_MESH` / `_ON` / `_OFF` and `EXED_IMAGE_RENDERMESH` / `_UNSET` / `_ON` / `_OFF` cover the captions the engine rewrites every frame; the plain `EXED_IMAGE_MASK` is also the initial caption.
+`SET_MASK` / `EXED_IMAGE_MASK` (`SET MASK`), `MESH_MASK` / `EXED_IMAGE_MASK_MESH` plus the `_ON` /
+`_OFF` variants and `MESH` / `EXED_IMAGE_RENDERMESH` plus `_UNSET` / `_ON` / `_OFF` cover the captions
+the engine rewrites every frame; the plain `SET MASK` is also the initial caption.
 
-`EXED_ITEM_UNDEF`, `EXED_COMBAT_VALUE`, `EXED_DOCK_A`, `EXED_DOCK_B`, `EXED_DOCK_C` are hardcoded literals drawn by the editor label pass / ship stats card.
+`COMBAT_VALUE`, `DOCK_A`, `DOCK_B`, `DOCK_C` (and their `EXED_*` aliases) are hardcoded
+literals drawn by the editor label pass / ship stats card. The `ITEM_UNDEF` Ammo[0] sentinel
+banner is hidden (replaced with an empty string) rather than translated.
+
+## Adding the strings
+
+- `docs/english_localization_additions.txt` and `docs/russian_localization_additions.txt` hold the
+  complete `#KEY<TAB>value` UI entries added to `exted_english.seria` / `exted_russian.seria` (UTF-8,
+  LF, no BOM). The test install's `Modloader/ext_ed/` copies are already up to date.
+- Keep UTF-8 files UTF-8: `pages.rs` converts them to CP1251/CP1252 at load time. Single-byte legacy
+  files are read as-is.
+- Missing keys never crash or blank a label: the hardcoded English caption stays and the key is
+  logged once as `missing localization key '...'`.
 
 ## Manual pages
 
@@ -166,10 +260,4 @@ Example file line (real TAB between key and value):
 
 ## Glossary markup
 
-Vanilla rich-label markup `{glossary=DISPLAY TEXT,GLOSS_KEY}` is parsed by the native layout used by manual pages and any string written as a rich label. The definition can come from either the game language pack (`#GLOSS_KEY<TAB>definition`) or the manual text files (`#GLOSS_KEY<TAB>definition`). While the extended editor session is active, a `GLOSS_*` key defined in the manual text files overrides the language-pack entry (hooked at `Gui_LookupStringByKey+0x6`, after `hf_events`' entry detour). Clicking/hovering the blue link uses the engine's `GL_GLOSSARY` path.
-
-## Adding the strings
-
-- `docs/english_localization_additions.txt` has all 129 UI keys in `#KEY<TAB>default` form ready to append to `english.seria` before encrypting.
-- Translate values for `russian.seria` using CP1251 bytes and the same `#KEY<TAB>value` format, then encrypt with the usual tool (`dialogdecoder/seria.ps1` or an equivalent encoder).
-- Missing keys never crash or blank a label: the hardcoded English caption stays and the key is logged once as `missing localization key '...'`.
+Vanilla rich-label markup `{glossary=DISPLAY TEXT,GLOSS_KEY}` is parsed by the native layout used by manual pages and any string written as a rich label. The definition can come from either the game language pack (`#GLOSS_KEY<TAB>definition`) or the mod text files (`#GLOSS_KEY<TAB>definition`). While the extended editor session is active, a `GLOSS_*` key defined in the mod text files overrides the language-pack entry (hooked at `Gui_LookupStringByKey+0x6`, after `hf_events`' entry detour). Clicking/hovering the blue link uses the engine's `GL_GLOSSARY` path.

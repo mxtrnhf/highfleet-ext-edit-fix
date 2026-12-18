@@ -225,17 +225,36 @@ detours). Check bytes before patching; same version guard as every mod.
 ### `ITEM_UNDEF`
 
 - Literal string `"ITEM_UNDEF"` at `0x140373ee0`; referenced at `0x140292e60`
-  inside constructor `0x140292e50`, which initialises a struct with name
-  `"ITEM_UNDEF"`, strings `"@"` at `+0x28/+0x48`, empty strings at several
-  offsets, floats at `+0x168..` etc. So it is a hardcoded default name in a
-  data object constructor, not a failed localisation lookup.
-- In play it stays `ITEM_UNDEF` permanently: with `MDL_AMMO_02` held on the
-  cursor it still shows `ITEM_UNDEF`; after loading a ship it still shows
-  `ITEM_UNDEF` (not last-loaded ship name). Do NOT describe it as
-  "selected/current item placeholder" (that was a wrong guess).
-- TODO: identify callers of `0x140292e50` and which draw path prints it; likely
-  the legacy stats/ship-info card or library preview header not populated in
-  extended mode.
+  inside `UndefAmmo` `0x140292e50` (template builder `CreateUndefAmmo?` `0x140289190`),
+  which fills one **Ammo** record (stride `0x188`, `item_name` at `+8`) with
+  `item_name = "ITEM_UNDEF"`, `shell_kind`/`shell_kind2 = "@"`, reticle 0,
+  logic id 0, caliber index 0, speed/ap_drag/explosive/penetration 0,
+  incendiary 100.0, ttl 10.0, fire_delay 0.5, salvo 10, shop fields 0.
+- It is **ammo table entry 0**: `DefineAmmos` (`0x140256f10`) pushes this template
+  first into `AmmoDefList` (`AMMO_LIST_BEGIN` `0x143a13be0`); real entries get
+  their `item_name` via `Gui_LookupStringByKey`, the sentinel keeps the raw
+  literal. `FindAmmoIndex` returns 0 on a lookup miss, and `FireShell` has no
+  case for index 0 (undefined ammo = no projectile; see
+  `hf_notes/docs/findings/ai/ai-tick-patch-sites.md` section 3 and
+  `hf_notes/docs/findings/combat/ammo-1151-vs-1163.md`).
+- Which draw path prints it: `Editor_DrawShipInfoOverlay` (`0x1400d4380`), block
+  `0x1400d4850..0x1400d48f5`. It loads DWORD index `[0x1403ef394]`, computes
+  `AMMO_LIST_BEGIN + index*0x188 + 8`, and draws the `EscadraName` with
+  `Text_DrawSingleLineFormat` `0x14016f290` at x = `float([0x143a158fc]) * 0.5`
+  (screen centre), y = `150.0f` (`0x140354870`), align 2, font `pollock_52`.
+- Gate (all true): GUI list `[0x1439e9388..0x1439e9390]` non-empty,
+  cursor-body pointer `[0x1403c0d40]` non-null, inMenu `0x1403ef369 != 0`,
+  renderer mode `0x143a11964 != 0`, constructor byte `0x1403ef36a == 0`.
+  That is **only SCR_EDITOR_EXTENDED from the menu**: regular SCR_EDITOR has
+  constructor=1 and the campaign editor has inMenu=0.
+- `0x1403ef394` has exactly one xref in 1.163 (`0x1400d48a3`, this read), is
+  never written, reset or memset (BSS, stays 0). Hence the label always prints
+  Ammo[0].item_name = `ITEM_UNDEF`; it could never show a real ammo name without
+  a writer. The presumed original purpose is the old pre-release editor's
+  top-centre "current selected item/ammo name" readout; its index setter is not
+  present in 1.163 (removed/unimplemented). Translations of the drawn literal
+  are the only vanilla-compatible change; hiding the draw or supplying an index
+  are the alternatives.
 
 ## Mod `hf_extended_editor` source map (v0.1.2)
 
@@ -1052,3 +1071,339 @@ omitted):
 - **Stale glossary links after page turns.** Re-laying out the panel rich label with `Gui_LayoutText` does not destroy the previous layout's `GL_GLOSSARY` children; their blue `text` stayed visible on later pages. Before laying out a new page, walk the panel's direct children and call each live `GL_GLOSSARY` child's vtable `+0x48` (`Body_Kill`, `0x140049ea0` path) so `KillAndQueueDead` unlinks and queues it for the next `CollectDeadNodes`; then lay out and raise only the new (state != 0) children.
 
 - **Gibberish suffix after page turns.** `engine::layout_markup` expects the markup slice to be NUL-terminated (`EscadraName_AssignFromCStr` uses `strlen`); Rust byte slices such as `pages::Page.markup` are raw bytes without NUL. `engine::layout_markup` now enforces the terminator itself on a private copy when the slice is not already NUL-terminated, so callers cannot trigger that overread again.
+
+## OL.seria (`Stats`) editing from PROPERTIES (probe19, 2026-12-16; pending play check)
+
+- Why Stats fields reverted: the extended editor shares the native property commit with Shipworks. `Shipworks_CommitAndResetEdit` (`0x14012ec60`) has one code caller of `Shipworks_CommitPropertyEdit` (`0x14015a600`) at `0x14012ec8b` (`CALL 0x14015a600`; 5 bytes). `0x14015a600` is a nested identifier check on the edited GUI name (`gui+0xa40`, `engine::name_of`) and only writes `Body` fields plus image/sprite fields. Its recognised names: `ED_SHPWRK_NAME/TYPE`, `ED_PROP_ELOGIC/ELOGICS`, `ED_IMAGE_STAGE/SHIFTX/SHIFTY/ANGLE/SCALEX/SCALEY/OPACITY/ANISPEED/AMBI/Z` (+ `ED_IMAGE_MASK`, `ED_IMAGE_SPRITES` lookups), `ED_PROP_NAME/SHIPNAME/OID/GLOGIC/DENSITY/STAGE/FLOOR/TILEGROUP/TILESCRIPT/ROTAT/Z/SCALE_X/SCALE_Y/BRIGHTNESS/COUNT/HP/HPLOCK/BURN_HP/EXPLOSIVE`. It has **no** branch for `PRICE`, `ARMOR`, `POWER*`, `AMMOBOX*`, `THRUST`, `AT`, `LEGFORCE`, `ROTATION`, `BURN_TEMP/GEN`, `FUEL_NEED`, `WEAPON_*`, `RESOURCE`; those typed edits do nothing and the next `setupPropsSecondaryMapModes` (`0x140146840`) refresh restores the displayed Stats value.
+- Display mapping (from `setupPropsSecondaryMapModes` branches + getters, 1.163): display body = `0x1400db0b0` (`Gui_GetTopElementA`, last selected Body `element+8`); selection vector = `0x1400db090` -> `[ptr]` begin, `[ptr+8]` end, stride `0x18`, `Body*` at `+8`. Stats record = `GetStats(*(i32*)(body+0x188))` (`0x140281e00`); `-1`/out-of-range returns 0. Table globals: `ObjectsLibrarySingleton` `0x143a1c428`, `StatListBase/End` `0x143a33bf0/0x143a33bf8`.
+  | GUI id (panel caption) | Stats offset | Type | Getter / notes |
+  |---|---|---|---|
+  | `ED_PROP_PRICE` | `+0x88` `m_price` | i32 | `GetValue 0x140048b80` reads via `GetStats`; returns 0 if `Profile.endwar` or `category & 0x40` (blocks/bridges). Writes still go to `m_price`. |
+  | `ED_PROP_RESOURCE` | `+0x98` vector element | i32 | vector begin `+0x98`, end `+0xa0`; row index = `[FindGuiElement("ED_PROP_RESOURCES") + 0xee8]`; `ED_PROP_RESOURCES` display itself only lists the ints via `0x14015c650`. |
+  | `ED_PROP_BURN_TEMP` (IGNITE) | `+0xbc` burn_ignite | f32 | getter `0x14015f750` `MOVSS`; native `0x14015a600` does not handle it. |
+  | `ED_PROP_BURN_GEN` (HEAT) | `+0xc0` burn_heat | f32 | getter `0x14015f720` `MOVSS`. |
+  | `ED_PROP_ARMOR` | `+0xc4` `m_mdl_armor` | f32 | getter `0x14015f810`. |
+  | `ED_PROP_FUEL_NEED` | `+0xd0` | f32 | getter `0x140048750`. |
+  | `ED_PROP_POWER` | `+0xdc` | f32 | getter `0x14015f840`. |
+  | `ED_PROP_POWER_NEED` | `+0xe0` | f32 | getter `0x1400487b0`. |
+  | `ED_PROP_POWER_PRIORITY` | `+0xe4` | i32 | getter `0x14015f870` returns int (`CVTDQ2PS` in getter). |
+  | `ED_PROP_AMMOBOX` | `+0xe8` | f32 | getter `0x14015f7b0`. |
+  | `ED_PROP_AMMOBOX_NEED` | `+0xec` | f32 | getter `0x1400486f0`. |
+  | `ED_PROP_AMMOBOX_PRI` | `+0xf0` | i32 | getter `0x14015f7e0` returns int; display does `CVTDQ2PS`. |
+  | `ED_PROP_THRUST` | `+0xf8` | f32 | getter `0x1400487e0`. |
+  | `ED_PROP_AT` | `+0x100` | f32 | getter `0x140048720`. |
+  | `ED_PROP_LEGFORCE` | `+0x104` | f32 | getter `0x140048780`. |
+  | `ED_PROP_ROTATION` | `+0x108` | f32 | getter `0x14015f8a0`. |
+  | `ED_PROP_WEAPON_TYPE` (caption TYPE) | `+0x140` `m_weapon_priority` | i32 | getter `0x14015fa30`; legacy caption mismatch: TYPE shows weapon priority. |
+  | `ED_PROP_WEAPON_AMMO` (caption AMMO) | `+0x144` `m_weapon_caliber` | i32 | getter `0x14015f9a0`. |
+  | `ED_PROP_WEAPON_LOAD` | `+0x148` `m_weapon_load_amount` | i32 | getter `0x14015f9d0`. |
+  | `ED_PROP_WEAPON_RELOAD` | `+0x14c` `m_weapon_load_time` | f32 | getter `0x14015fa00`. |
+  | `ED_PROP_WEAPON_RATE` | `+0x150` `m_weapon_rate` | f32 | getter `0x1400490a0`. |
+- Not Stats-backed (not part of this hook): `ED_PROP_FUEL` displays `Body+0x7f8` current fuel (double); `ED_PROP_EXPLOSIVE` writes `Body+0x2dc`; `ED_PROP_BURN_HP` writes `Body+0x334`; `ED_PROP_DENSITY` calls `Body_SetDensity`; `ED_PROP_HP` calls `Body_SetHealth`; `ED_PROP_STAGE/FLOOR/TILEGROUP/TILESCRIPT/ROTAT/Z/SCALE/COUNT/HPLOCK/BRIGHTNESS/NAME/OID/SHIPNAME/GLOGIC/ELOGIC` write Body fields. `ED_PROP_EXPLOSIVE_R`, `ED_PROP_HP_LOCK`, `ED_PROP_MISSILE`, `ED_PROP_EVAC`, `ED_PROP_DESC` have no `setupProps` display branch.
+- Mod hook: `src/stats.rs` replaces the call at `0x14012ec8b` (`patch_call(..., 5, aligned_call(commit_property_edit))`). Callback calls native `0x14015a600(owner, gui)` first, then on `session_active()` checks the GUI code mask `([gui+0x28] & 0x4000f) == 0x4000f`, reads the identifier, reads the typed value with the GUI virtual `vtable[+0x2f8](gui) -> f32` (the same `GetNormValue` the native commit uses), iterates selected Bodies from `0x1400db090`, resolves `GetStats(body+0x188)` and writes the mapped field (float `MOVSS` fields as f32; int display fields truncated `as i32`; resource vector element with bounds check). Only changed values mark the session dirty and log `hf_extended_editor: OL.seria edit <id> = <value> applied to N record(s)`.
+- Save-on-exit (user chose "save on exit only"; memory is mutated live because the panel reads the shared Stats table): `stats::save_on_exit()` runs in `exit_editor()` after `RETURNING=true` and again as a fallback in `finish_title_menu`; it is a no-op unless dirty. It calls `ISerializable_SerializeToFile 0x14024e3e0(ObjectsLibrarySingleton, "Libraries/OL.seria.exted_tmp")` (mode-2 `fopen`, returns bool; same writer the game uses at quit `0x140211e10` / `0x1401ecb10` / `0x140240b90`), rejects an empty/missing temp, `sync_all`s it, copies the existing `Libraries/OL.seria` to `Libraries/OL.seria.exted.bak`, then `fs::rename`s the temp over `Libraries/OL.seria` (`MoveFileExW` replace on Windows). On any failure the original file is untouched, the temp may remain, an error is logged; `parts.seria` write suppression is unchanged.
+- Play check to run: open editor, select a part with `Stats` fields (e.g. ammo/cannon), edit PRICE/ARMOR/POWER/THRUST/etc, press Enter/blur: field must keep the new value; log shows the `OL.seria edit` line; leave editor -> log `saved Libraries/OL.seria`; verify backup exists, diff `OL.seria`, restart and confirm field persists in editor and price/stat changes in campaign/shipworks. Also test RESOURCE row edit and confirm `ED_PROP_EXPLOSIVE` still behaves via native Body write.
+- 2026-12-17 probe24-27 corrections/findings:
+  - `write_ol_seria` originally passed a non-NUL-terminated `&str` (`OL_TMP_PATH.as_ptr()`) to
+    `ISerializable_SerializeToFile`; `client.log` showed `... OL.seria.exted_tmp<garbage> can't be
+    open.` Use `c"Libraries/OL.seria.exted_tmp"`. Probe27 verified: log `saved Libraries/OL.seria`,
+    edit persists on disk.
+  - Selection was never cleared by the accordion headers: probe24/25 logs show count=1 valid body
+    during header clicks and edits. `0x1400db090` returns `&DAT_1403ef3d0` (or `0x1403ef3a0`
+    when `DAT_1403ef370` pin modes 3-6 are active); `DAT_1403ef3a8/3d8` are begin/end.
+  - Native text-field value caching quirk: Backspace (`Gui_HandleTextInputKey 0x14012d830`)
+    edits the displayed string at `GUI+0xa60` only; printable keys (`Gui_AppendTextCharacter
+    0x14015c410` -> `Gui_SetTextAndValue` `vtable+0x2e8` = `0x14016bea0`) reparse with `atof`
+    into `GUI+0xa80`. Numeric commits read `GetNormValue` (`vtable+0x2f8` = `0x14015f8d0`,
+    returns `+0xa80`), so Backspace-only edits committed the old value. String fields (OID/NAME)
+    read `GetText` (`vtable+0x300` = `0x14015f930`) = `+0xa60`, so they worked. Probe27 fixes
+    numeric fields by calling `vtable+0x2e8` on the current `+0xa60` text before native commit.
+  - `ED_PROP_OID` native branch writes `Body+0x190` oid, sets `Body+0x188` (`part_index`) = `-1`,
+    then `GetPartIndex 0x140281cc0` looks up the new oid in name tree `DAT_143a33c08` (built by
+    `BuildStatsNameIndexMap 0x140281fa0` from `StatListBase 0x143a33bf0`/`StatListMax 0x143a33bf8`).
+    Unknown oid -> `part_index=-1`; Stats edits then skip that body. No new Stats entry is created.
+  - Accordion UI is in `src/prop_ui.rs` (probe22/23; user approved). `FindGuiElement` only returns
+    active elements (state != 0), so cache native handles at editor entry; hidden sections use
+    `NODE_STATE=0`, shown `NODE_STATE=2`.
+  - Text input hooks: `Gui_SetActiveElement 0x14025f1f0` commits previous active (+0x330) and
+    loads new (+0x328 = `Shipworks_LoadValueIntoEditField 0x14012ebe0`); `Input_HandleKeyDown`
+    sends key-down to active `vtable+0x308`; key-up goes through `SomethingInputTask` to
+    `vtable+0x310` (`Gui_HandleTextInputCommit 0x14012d920`), Enter/Esc -> `Gui_ClearActiveElement`
+    -> active `vtable+0x330` (`Shipworks_CommitAndResetEdit 0x14012ec60`). Esc restores text from
+    `+0xcc8` edit buffer before committing.
+- 2026-12-17 probe36 recovery + probe37 (library tabs / ctrl+LMB / full locale):
+  - **Ctrl+LMB full-stack deletion.** `GUI_ClickFunc` extended-editor branch at `0x14012ffc6`
+    (`45 8b 86 a8 07 00 00` = `mov r8d,[r14+0x7a8]`) loads the clicked body's `m_count=999` as
+    the count passed to `ObjectList_BuyPart 0x140163000` -> `Shop_BuyPart 0x140221400`.
+    `Shop_BuyPart` removes the clicked prototype when `part->count <= count` (0x140221613); in
+    `ALL PARTS` (live root) that deleted `MDL_ARMOR2X1_01`/`_02` from `EDITOR_LIBRARY`, and
+    the next `EditorExtended` load crashed (`client.log` ends after relink errors; the CANNON
+    HARPOON / CRAFT_MB110 relink errors also exist in the pre-damage backup - 3 stale
+    `m_master_id`s). Probe37 overwrites the 7-byte load with `mov r8d,1; nop`, so ctrl+LMB acts
+    as a normal single click. Do NOT patch `0x14016301f`: hf_cargo owns that site through
+    Modloader (overlap rejected at install).
+  - **Library tabs** no longer build temp clone nodes: `ED_LIBRARY_INV` stays bound to the live
+    `EDITOR_LIBRARY` root; `filter_layout_scratch` compacts the native scratch array from a
+    cached sorted `FILTER_MATCH` pointer list (rebuilt on tab/category/search changes, so per
+    frame cost is only scratch array bounds + binary search, no VirtualQuery per body).
+    `filter_layout_scratch` / `handle_click` / `set_list_source` / cleanup are catch_unwind
+    wrapped; invalid/unreadable bodies are skipped; missing category oids are logged separately.
+  - **Locale files** (`Modloader/ext_ed/exted_english.seria` / `exted_russian.seria`, UTF-8 LF):
+    `pages.rs` loads `#KEY<TAB>value`; `locale.rs` tries explicit semantic key
+    (`localized_caption_keyed`) -> caption-derived semantic key -> legacy `EXED_*` key. 315 keys
+    per file cover all native `ED_*` captions (semantic + legacy), dynamic/drawn literals, unit
+    suffixes, library tabs/categories/search, properties headers/extra labels/field overrides,
+    manual PREV/NEXT/X, `BACK TO MENU`, and glossary definitions. PROPERTIES headers/extra labels
+    and manual panel raise `GL_GLOSSARY` children; library buttons are rich labels without
+    glossary raising; text-entry field captions stay plain text.
+  - Test install recovery facts: `parts.seria` restored from `parts.seria.exted.bak` (172
+    bodies); `OL.seria` has only `Stats[74]` `MDL_ARMOR2X1_01` price 400 vs its `.bak`; duplicate
+    `Stats` records (x15 generators/quarters, x4 armor) pre-date probe29 (its log created
+    `Stats[244]` when 244 records already existed). Evidence copies in
+    `%TEMP%/opencode/exted_recovery_evidence`.
+- 2026-12-17 probe38 correction (probe37 ctrl+LMB was too broad):
+  - Probe37's global `mov r8d,1` overwrite at `0x14012ffc6` disabled the native full-stack pickup
+    in ALL PARTS too. Probe38 uses a `detour_trampoline` (7B) at `0x14012ffc6` with a raw prelude
+    calling `library_ui::full_stack_count` (`RCX = r14`, result -> `R8D`, jump to `0x14012ffd6`).
+    `FULL_STACK_ALLOWED` is true whenever `active_tab != 0`; PART MENUS returns 1, all other tabs
+    (and search, which uses ALL PARTS) return the whole stack count.
+  - `full_stack_count` avoids `Shop_BuyPart` detaching the prototype (`part->count <= count`) by
+    temporarily setting `m_count = count * 2` (`+0x7a8`, only when `+0x7ad == 0` / count > 0). The
+    clone branch creates a clone with `m_count = original` and its own `sub [rdi+0x7a8], ebp`
+    restores the prototype to `original`. This assumes the extended editor decrement path
+    (`[0x1403ef368] != 0`, `[0x1403ef36a] == 0`) is active, which the ctrl branch already requires.
+  - Probe38 build `hf_extended_editor_v0.2.0_probe38.dll`, SHA-256 `870BD913...7D5B5B6B64`;
+    probe37 disabled in the test install.
+- 2026-12-17 probe39: top-centre `ITEM_UNDEF` banner hidden at the existing text-draw hook.
+  - `locale::translate_text_slot` now swaps `*slot` to `b"\0".as_ptr()` when the drawn text is
+    `ITEM_UNDEF` (the `Ammo[0]` sentinel pulled from dead BSS index global `0x1403ef394`; see
+    earlier `### ITEM_UNDEF` facts). Entry removed from `DRAWN_STRINGS`; locale files/docs/tsv
+    entries for `ITEM_UNDEF`/`EXED_ITEM_UNDEF` removed. `COMBAT VALUE` / `DOCK A/B/C` untouched.
+  - Build `hf_extended_editor_v0.2.0_probe39.dll`, SHA-256 `5EB726697E1C4EE01C41624300D82DF0939A2A80494EB76E9890E842088E523B`.
+- 2026-12-17 probe40: ctrl+LMB take-whole-stack (ctrl+x) only in ALL PARTS (tab 3 + search).
+  - `full_stack_count` now reads `FULL_STACK_MODE` set in `update_filter_snapshot`: tab 0 => 1
+    (single pick), tabs 1/2 => clone with prototype kept (probe38 doubling trick), tab 3 => native
+    count unchanged so `Shop_BuyPart` detaches the prototype from the live `EDITOR_LIBRARY`
+    (vanilla ctrl+x: take whole stack, edit, put back). Probe40 build
+    `hf_extended_editor_v0.2.0_probe40.dll`, SHA-256 `B8832DC15BE787B88C2FF4D56923D366EFC058850E755BEB3822A6EDF45216A0`.
+- 2026-12-17 probe41: PART MENUS categories follow `Shipworks.json` (like regular Shipworks).
+  - Regular editor palette flyouts come from ShipworksExtended: it replaces the constructor-path
+    `DefineEditorParts`, reads `Modloader/config/Shipworks.json`, adds vanilla `DefinePart` lists
+    when `LoadVanilla`/`LoadVanilla<Category>` is true, then adds each string in `Hulls`/`Armors`/
+    `Fuels`/`Ammos`/`Legs`/`Engines`/`Guns`/`Sensors`/`Expendables`/`Crafts`/`Defences`/
+    `Generators`/`Quarters`/`Emergency`. Extended editor (`constructor=0`) uses the untouched
+    vanilla flag-0 copy of `DefineEditorParts`, so its native `EDITOR_LIBRARY_*` nodes never get
+    config entries; `library_ui.rs` had copied the vanilla oid lists hardcoded.
+  - Probe41 adds `config_key`/`vanilla_flag` to each `Category`, reloads the config in
+    `reload_category_members()` at `restyle` (per editor entry), and stores resolved oids in
+    `CATEGORY_MEMBERS`. Effective list = vanilla oids if `LoadVanilla` or category flag, plus
+    configured oids (deduped); missing/invalid JSON or absent file falls back to vanilla lists.
+    `body_matches_mode` category filter and `log_filter_status` use `effective_category_oids`.
+    Parser is a tiny built-in JSON reader (escapes/BOM/nested objects skipped), tests cover it.
+    Test install `Shipworks.json` Crafts (7 oids: CRAFT_MB110/111 + 5 walker oids) gives CRAFTS
+    9/9 (2 vanilla + 7 configured); `CRAFT_UNREADY` is not configured, not shown there. Probe41
+    build `hf_extended_editor_v0.2.0_probe41.dll`, SHA-256
+    `F5F21172A1F103FEA5F017FAABC53F813917B350BBC7DE8B9D3F32B1994AA5ED`; probe40 `.disabled`.
+  - User verified probe41 in play ("works good").
+- 2026-12-18 probe42: SAVE/LOAD panel imitates the regular Shipworks menu.
+  - Source `DrawShipworksScreen 0x1400c3f70`: `EDC_SAVELOAD_PANEL` Panel `380x840` at
+    `(-750,-30)` (1920x1080), title `dinpro_30_black` scale 1 color `0xff656857`, body
+    backname/focus/use `gui_mil`, `m_backname_hat +0xe70 = gui_mil_click`. Board frames:
+    `ED_SAVELOAD_BOARD1` `340x190` local `(0,-255)`, `BOARD2` `340x540` local `(0,130)`,
+    background `editor_yellow` (beige outline), focus `gui_std_focus`, pressed `gui_std_click`,
+    text `" "`, font `flash_large_shadow`. Caps labels (`SHIPDESC_CAPS`) in each board at
+    `(-90,-90)` / `(-90,-265)`, base `90x20`, `resetGuiStrings`, meshRender=1, meshColor
+    `0xff656857`, rich markup `{font=dinpro_18_black_shadow}{color=4293056435}SAVE SHIP` /
+    `LOAD SHIP`, then `Gui_DrawScaledShape(label, textWidth+10, 20, -1)`.
+    `ED_SAVELOAD_NAME` field `300x50` at `(0,-285)`: backname `gui_mil`, focus `gui_mil_focus`,
+    use `gui_mil_click`, font `dinpro_18_black_shadow`, color `0xffe2d7b3`, textable, text empty,
+    value via vtable `+0x2e8`. `ED_SAVELOAD_SAVE` `120x50` at `(-90,-215)` (from field extents;
+    `Gfx_PositionWithExtents(field,120,50,0,20)`), style gui_mil/gui_mil_focus/gui_mil, text
+    `SAVE`, color `0xffe2d7b3`. `ED_SAVELOAD_LIST` `300x420` at `(0,100)` (from SAVE extents
+    with `300,420,0,80`), List vtable `+0x358` init font `dinpro_14_reg` scale 1.2? (const
+    `0x3ff...` ignored here) then `ShipDesign_EnumerateDesignFiles`. `ED_SAVELOAD_LOAD` `120x50`
+    at `(-90,355)` (from list extents with `120,50,0,20`), same button style.
+  - Probe42 `src/saveload_ui.rs` (called from `initialize_editor` after `library_ui`) restyles
+    the legacy `ED_SAVELOAD_PANEL/NAME/SAVE/LOAD/LIST` in place and builds child boards/caps with
+    names `EXED_SAVELOAD_BOARD_SAVE/LOAD` + `EXED_SAVELOAD_SAVE/LOAD_CAPS`; no native handler or
+    identifier changed. Field caption `FILENAME` cleared. Locale keys `SAVE_SHIP`/`LOAD_SHIP`
+    plus `EXED_*` aliases added to exted_english/russian and docs. Build
+    `hf_extended_editor_v0.2.0_probe42.dll`, SHA-256
+    `33E1D83684E779CE7AA27CD9D987C459F7DC5567BFD44FFEC5C5F2F4901E922E`; probe41 `.disabled`.
+  - User feedback on probe42: "significantly better", but list selection cramped/misaligned
+    (legacy `List_BuildScrollList` args were width 250, height 500, rowCount 50, font
+    `flash_large_shadow`; resizing only the List left 50 rows at 230x10 and old alignment).
+- 2026-12-18 probe43: regular list geometry/font via `List_BuildScrollList` entry hook.
+  - Hook `0x14016a5c0` (7-byte stolen prologue MOV RAX,RSP + PUSH RBX/RBP/RSI/RDI), raw prelude
+    saves RAX/RCX/RDX and XMM0..5, calls `override_list_build_args(original_rsp, this, guid)`,
+    restores, replays prologue. For `session_active()` + `guid == "ED_SAVELOAD_LIST"` rewrites
+    [entry_rsp+0x28] width=300.0, +0x30 height=420.0, +0x38 rowCount=20, +0x40 withMinis=0,
+    +0x48 font="dinpro_14_reg" static, +0x50 scale=1.0. Native `List_BuildScrollList` then creates
+    20 `GL_LIST_BUTTON` rows (280 wide, height 420/20=21, centers -199.5+21*i) and
+    `GL_LIST_SLIDER` with modern geometry. `restyle` finds rows by name (20 expected), calls
+    `resize_gui(row,280,20)` (spacing 21 -> 1px gaps). Row backnames are set per layout by
+    `List_SetupSliderRows` to `slider_std` (solid RGB 130,130,130) / current `slider_green`.
+    Row font color/align stays from native row init; regular builder uses the same
+    `List_BuildScrollList` path. Probe43 build `hf_extended_editor_v0.2.0_probe43.dll`, SHA-256
+    `167E552924990DD1AC42CB75BDC4CF310F4F2DF0CA0CCEDF09BCB9027B5A4945`; probe42 `.disabled`.
+    User verified probe43 in play: "beautiful work".
+- 2026-12-18 probe44: MAIN TOOLS title 0.8x, left-shifted buttons, placeholder right column.
+  - `src/menu_ui.rs`: title `GUI_FONT_SCALE=0.8` before manual `layout_markup` (layout uses
+    GUI_FONT_SCALE; draw uses BODY_SCALE_X*GUI_FONT_SCALE with BODY_SCALE_X=1.0). Existing
+    buttons moved to x=-60; new visual-only children of `ED_MAIN_PANEL` at x=+60, 104x26,
+    y=-19/11/41: `EXED_NEW_SHIP` / `EXED_CLEAR_SHIPS` / `EXED_NEW_PART` using `gui_std` /
+    `gui_std_focus` / `gui_std_click`, font `dinpro_14_reg`, `BUTTON_STYLE` rich label. No click
+    handlers wired. Locale keys `NEW_SHIP`, `CLEAR_SHIPS`, `NEW_PART` + `EXED_*` aliases added to
+    exted_english/russian and docs. Build `hf_extended_editor_v0.2.0_probe44.dll`, SHA-256
+    `FD1A6E2ABB0CE217FC6C0D042D66EF75EFA8EB613ED58346C28EA3BA5A22181B`; probe43 `.disabled`.
+  - Next tasks for those buttons (NEW SHIP / CLEAR SHIPS / NEW PART) are recorded in workspace
+    `NEXTCHATMESSAGE.md` (written per user request 2026-12-18).
+- 2026-12-18 probe45: MAIN TOOLS action buttons wired (`src/actions.rs`, routed first in
+  `lib.rs::handle_click` for `session_active()`).
+  - **Regular-editor greeting / RESET**: modern `RESET` dialog confirm `EDITOR_RESET_YES`
+    (`GUI_ClickFunc` `0x14013e145`) plays `snd_editor_click?` and calls `Editor_CreateNewProfile`
+    (`0x1400da620`). That routine destroys non-GUI bodies in `somethingBodyArray_`
+    (`0x143a33c90`, count dword `0x143a51150`), allocates `0x1a50`, `Creature_Constructor`
+    (`0x14005d390`), sets alignment `+0xad4 = -1.0`, name at `+0xc8` = 11-byte
+    `PROFILE@\xe2\x84\x96` (bytes at `0x14035dd80`) + `Text_RightPadInteger` (`0x1402692d0`)
+    random `0..1000` appended via `rightPadEscadraWithParam` (`0x14001c250`), bio snapshot
+    `+0x1948 = "no_photo"`, Creature `Load` virtual (`vtable+0x88`), `Creature_AddCombridePart`
+    (`0x1401b10e0`, copies `MDL_COMBRIDGE_01` from `ALL_PARTS` at `0x143a139f0` via
+    vtable+0xc8, names it `COMBRIDGE`, attaches bridge to `Level_m_world` `0x147fc6f88` and
+    creature under bridge), re-attaches bridge to `Level_m_world` vtable+0x50, sets bridge
+    position `(0,0)` via `setXposYpos` `0x1400520b0`, clears `_TARGET_SCREEN_X_` `0x148075ce8`,
+    `Creature_CalculateStats` `0x14007fcf0`. It never registers the creature in the world
+    creature list, which is why the regular-editor greeting bridge has no ship stats overlay.
+    Xrefs to `Editor_CreateNewProfile`: `0x14013e164` (RESET yes) and `0x1400deca8`
+    (`Tutorial_UpdateEditorSteps`).
+  - **"GUI at 0,0"** = `Shipworks_DrawStatsOverlay` (`0x1400d6f70`), called from
+    `Editor_DrawShipInfoOverlay` (`0x1400d4380` at `0x1400d6eb5`). It reads
+    `node = *(Node**)(*(u64*)0x143faa5d8 + 8)` = first entry of the global `CVec<Link>` creature
+    list at `0x143faa5d8` (end `0x143faa5e0`, stride `0x18`, node at `+8`; filled by
+    `Creature_RegisterInWorldLists` `0x14006bf60`). If `constructor_mode == 0` (extended
+    editor) it calls `Vec2_WorldToScreen` on `(-121.714165, -38.285675)`, so in extended mode
+    the card drifts with the camera near world origin; in regular editor it is pinned to screen
+    `(20,100)`. Removing/killing the creature nulls its Links (`Body::KillAndQueueDead`
+    `0x1402805e0` walks `node->linkList` and `SetLink(link, NULL)`), and clearing the global
+    `CVec<Link>` via `Link_ClearVector` (`0x1400c2400`) makes the overlay return immediately.
+    The reported bug (stats overlay persists after attaching a normally-unattachable part then
+    Shift+LMB -> DEL) matches a live/orphan creature still in `0x143faa5d8`; RESET clears it by
+    killing all non-GUI bodies.
+  - **Ground**: extended-editor world starts with `generateCityLandscape` (`0x1402eeb90`,
+    called from `SCR_EDITOR_EXTENDED` state 0 at `0x1402b39b4` with `CL=1, EDX=0,
+    XMM2=[0x1403547c4]`). It copies `Objects/Land` bodies (`LIB_GROUND` global `0x143a13a28`,
+    `lnd_close_01..06`), attaches each to `Level_m_world`, renames `m_name` (`+0xc8`) to
+    `lnd_brick` (`0x140377680`) while keeping `m_oid` `lnd_close_0N`, sets layer `+0x1f0=0x1f`,
+    stage `+0x8d8=0x2a`, density 0, and appends every body to the vector at `0x14801dd18`.
+    `somethingBodyArray_` is rebuilt every pre-task frame by `Creature_RecalcStatsPass`
+    (`0x1402875b6`) from `Level_m_world` children with `(code&0xf)==0xf` and `vtable+0x70>=2`
+    (see `BodyArray_RebuildFromGlobalNode` `0x140286d00`).
+  - **CLEAR SHIPS** (`actions::clear_world_bodies`): drops the held-part registry first via
+    `DtorGlobal_LinkRegistry` (`0x140185e60`, native held-part cancel path, clears held pointer
+    `0x1403c0d88`), snapshots `somethingBodyArray_[0..count)`, skips GUI elements
+    (`(code & 0x4000f) == 0x4000f`), skips ground bodies whose `m_oid` or `m_name` starts with
+    `lnd_` or name `lnd_brick`, kills the rest via their vtable `+0x48` (same as native
+    `Editor_CreateNewProfile`), then calls `Link_ClearVector` on global creature CVec
+    `0x143faa5d8` and AI CVec `0x143faa608`, sets side-list ends (`0x143faa5f8`, `0x143faa640`,
+    `0x143faa658`) back to their begins, and zeroes `_TARGET_SCREEN_X_`.
+  - **NEW SHIP** (outcome 1 chosen): runs the same clear (preserving ground/UI), then replicates
+    `Editor_CreateNewProfile` without registering the creature in the world list, so a fresh
+    `PROFILE@...` creature with `MDL_COMBRIDGE_01` at `(0,0)` appears with no stats overlay.
+  - **NEW PART**: looks up prototype `MDL_FERMA1X1_01` (fallbacks `MDL_ARMOR1X1_01`,
+    `MDL_FERMA2X2_01`) from `ALL_PARTS` (`0x143a139f0`, vtable+0xc8), `CopyObject`
+    (`0x1401bfd00`), `Body_Relink(copy, 0)` (vtable+0x80), `AssignRandomId(copy, 1)`
+    (`0x140280840`), `Bodies_RefreshEach(copy)` (`0x140027f90`), `Load` (vtable+0x88),
+    `m_count=1`, `Body_SetAngle(copy, 0)` (`0x140051850`), `is_blueprint=0`, sets `m_oid` and
+    `m_name` to `DUMMYPART_01`, `part_index (+0x188) = -1` (unknown Stats link; a later
+    property commit makes `stats.rs::ensure_stats_records` clone/create an `OL.seria` record),
+    attaches to `Level_m_world` and places at world `(24,0)` so it is visible beside a new
+    bridge at `(0,0)`. Gyro/visual shape comes from the cloned FERMA prototype until the user
+    supplies real stats/art.
+  - Build `hf_extended_editor_v0.2.0_probe45.dll`, SHA-256
+    `3E493C737273E0014C9433BAFA61AE34305FF8FDA4710D1902440A0B08C1080C`; 15 unit tests pass;
+    probe44 `.disabled`. Awaiting play check (NEW SHIP, CLEAR SHIPS incl. stale stats overlay,
+    NEW PART, ground preserved on exit).
+- 2026-12-18 probe46 fix: probe45's NEW SHIP/CLEAR SHIPS killed the mouse cursor body.
+  - **Cursor body**: `Gui_ShowCursor` (old name `Gui_ShowCursorTooltip`) (`0x1401c5b40`, called in the common entry tail at
+    `0x1400bfd18`) creates a Body named `"cursor"` (stage `0x45`, `gui=1`) attached to
+    `Level_m_world` and sets the global Link at `0x1403c0d38` so the cursor body is
+    `*(u64*)0x1403c0d40` (Ghidra label `g_pHoveredGuiElement` is misleading). Its class code does
+    NOT match `0x4000f`, so the GUI skip in `clear_world_bodies` did not protect it. Native
+    `Editor_CreateNewProfile` explicitly skips `body == g_pHoveredGuiElement`
+    (`0x1403c0d40`) in its kill loop; probe45 missed that check. Killing the cursor body removed the
+    cursor, locked/removed the mouse pointer and hid the top-centre `%i %i` coordinate readout
+    (readout gate requires `[0x1403c0d40]` live). Probe46 records `CURSOR_BODY_GLOBAL = 0x1_403c_0d40`
+    before clearing and skips that exact body in `clear_world_bodies` (reported as
+    `skipped_cursor`). Note regular-editor entry also loads `Objects/Designs/Test/<g_projectNameString>.seria`
+    when `[0x147fc6fb6]` is set (`TestProject.seria` exists in the test install), which is the
+    regular-editor greeting source; the extended editor still uses `Editor_CreateNewProfile`'s
+    body semantics for NEW SHIP.
+  - Build `hf_extended_editor_v0.2.0_probe46.dll`, SHA-256
+    `241E4EBD89E4418D2179C288E70BF3082C1F917B23C3A06B73FAEB28DD1A5D97`; 15 unit tests pass;
+    probe45 `.disabled`.
+- 2026-12-18 probe47: PROPERTIES glossary links + field-name rich captions.
+  - **Why mod-created glossary links did not hover**: `Gui_LayoutText` (`0x1401636d0`) creates
+    `GL_GLOSSARY` child GUIs (`0x140165214` in `Text_ProcessAtDirectives`/`0x140164180`) after the
+    parent element was already initialised. `Body_UpdateHudMarkers` (`0x14002d7b0`) sets
+    `hudInitialized (+0x910)=1` only in its `initialise=1` pass; the per-frame `initialise=0` pass
+    (from `Creature_RecalcStatsPass`) skips any node with `+0x910==0` and therefore never adds it
+    to the per-stage focus table `DAT_143a531c0`/`DAT_143faa4c0` that
+    `Scene_PickNodeAtScreenPoint` (`0x14021b240`) scans for hover/click. Our
+    `raise_glossary_children` only wrote stage/opacity/state, never ran the marker pass. Fix:
+    in `prop_ui`, `menu_ui` and `manual_ui`, after showing a `GL_GLOSSARY` child set
+    `meta |= 5`, `focusable=1`, `clickable=1` and call `engine::update_hud_markers(child, 1)`
+    (`Body_UpdateHudMarkers(child,1)`).
+  - **Native PROPERTIES field names**: `ED_PROP_*` fields are `textable=1` GUIs; `Gui_Draw`
+    (`0x140166420`) draws `GUI_TEXT` via plain `Text_DrawRotatedLabel` (no rich-label markup
+    parsing) left of the field, and draws `valueStr+note` inside. `locale::on_editor_entry` and
+    `prop_ui` captions were written straight into `GUI_TEXT`, so `{glossary=...}` in a field
+    caption never parsed. Probe47: `prop_ui::build_field_caption` reads each field's localized
+    `GUI_TEXT`, copies its font/scale/blend/color into a new child rich label
+    `EXED_PROP_CAP_<i>` (built like EXTRA_LABELS, `layout_markup`, `raise_glossary_children`),
+    clears the native field `GUI_TEXT` (value/note unaffected), and `apply_layout_state` places
+    the caption centered so its right edge is 7 px left of the field box (`CAPTION_GAP`).
+  - Note locale resolution order: semantic caption key (`#ARMOR`) wins before the `EXED_*` alias
+    (`#EXED_PROP_ARMOR`), so glossary markup must go in the key that actually resolves (or both
+    lines consistently).
+  - Build `hf_extended_editor_v0.2.0_probe47.dll`, SHA-256
+    `35154835169EA927A9A16648AADE736D2B985C032C6F3B3B530D7B86B334A114`; 15 unit tests pass;
+    probe46 `.disabled`. Awaiting play check (hover PROPERTIES header OL.SERIA/PARTS.SERIA links
+    and a field caption glossary link; captions still align next to their fields).
+- 2026-12-18 probe48: GL glossary children of nested rich labels misplaced.
+  - Probe47 play result: PROPERTIES glossary words still invisible; headers show a gap where the
+    link should be (`[+] 3A.        - ОБЩИЕ ХАРАКТЕРИСТИКИ ДЕТАЛИ`). Field captions untested.
+  - **Why**: `Text_ProcessTildeDirectives` `~0e` at `0x140162431` calls
+    `safeSetBodyPosition(child, unproject(cursor) - parent.positionX/Y)`; subtracting only the
+    label's own local position is correct only when the label's ancestors are at the origin.
+    Labels built as children of native `ED_PROP_PANEL` (`(-690, 97.5)`) get their `GL_GLOSSARY`
+    children shifted by the panel position, i.e. off-screen. Markers/focus were fine.
+  - Fix: `lib.rs` installs a detour on `0x140162431` (5-byte `call 0x1400521f0`, byte-checked)
+    with `glossary_position_prelude`: saves `RCX`/`XMM1`/`XMM2`, passes `(child, parent, &x, &y)`
+    to `engine::correct_glossary_position`, restores adjusted floats and calls native
+    `safeSetBodyPosition`. For `GL_GLOSSARY` children (`+0xe04 != 0`) it subtracts
+    `engine::ancestor_offset(parent)` = sum of Body master-chain local positions above the label.
+    Root-level labels (manual panel, MAIN TOOLS title) have offset 0 and are unaffected.
+    `prop_ui::raise_glossary_children` now logs the found child, stage change and ancestor offset.
+  - Build `hf_extended_editor_v0.2.0_probe48.dll`, SHA-256
+    `C119034AFD308CFC29BD1ED17775009653635EE454A6A3FA94B43C940715CC1F`; 16 unit tests pass;
+    probe47 `.disabled`. Verified in play 2026-12-18: PROPERTIES header glossary links appear and
+    hover.
+- 2026-12-18 probe49: rich markup in all editor captions, not only PROPERTIES fields.
+  - `captions.rs`: `convert_all` runs after `localize_editor_ui`; only native `ED_*` values
+    containing `{` are touched. Dispatch on vtable+0x238 draw virtual:
+    `Gui_Draw 0x140166420` textable=0 -> in-place rich label (`str`) and cleared `GUI_TEXT`;
+    textable=1 (skip `ED_PROP_*`, prop_ui handles) -> generated child rich caption on owner's
+    parent, left gap 7, synced state/position/size per frame;
+    `Panel_Draw 0x140167310` -> child rich title at panel-left+30/top+25, retracked on resize;
+    `Slider_Draw 0x140167cc0` -> child caption left of slider, text cleared, note kept.
+    Dynamic `ED_IMAGE_MASK*` captions converted through `apply_dynamic` only when markup changes.
+    `ED_MAIN_PANEL`/`ED_CREATE`/`ED_OBJECT`/`ED_SAVELOAD` left to menu_ui; `ED_SAVELOAD_*`
+    converted after saveload_ui's restyle; unknown draw classes logged.
+  - `engine`: shared `clear_glossary_children`, `raise_glossary_children` (returns count),
+    `relayout_markup_with_glossary`, `set_visible_with_glossary`. All modules (prop, menu extra
+    buttons, manual page/status/buttons, library captions, save/load caps/buttons) use them; GL
+    children are hidden/shown with their owners.
+  - Build `hf_extended_editor_v0.2.0_probe49.dll`, SHA-256
+    `76B7789644B212D6E74AC948C2C084A8E6A0358C298B5DD59E25A96F1047A8D7`; 16 unit tests pass;
+    probe48 `.disabled`. Awaiting play check (glossary markup in NAME/ID/COUNT captions, a
+    PROPERTIES button, a panel title, and another editor caption).

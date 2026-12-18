@@ -1,11 +1,19 @@
+mod actions;
+mod captions;
 mod engine;
+mod library_ui;
 mod locale;
 mod manual_ui;
 mod media;
 mod mem;
 mod menu;
+mod menu_ui;
 mod pages;
+mod parts;
 mod price;
+mod prop_ui;
+mod saveload_ui;
+mod stats;
 
 use std::{
     ffi::{c_char, CStr},
@@ -113,6 +121,7 @@ unsafe extern "C" fn exit_editor() -> bool {
             return true;
         }
         RETURNING.store(true, Relaxed);
+        stats::save_on_exit();
         // App_ReloadSeria performs the native close once at its normal seam.
         queue_level(TITLE_SHELL);
         log::info!("hf_extended_editor: returning to title");
@@ -133,6 +142,8 @@ unsafe extern "C" fn finish_title_menu() {
         RETURNING.store(false, Relaxed);
         log::info!("hf_extended_editor: transient profile released");
     }
+    stats::save_on_exit();
+    library_ui::cleanup();
     menu::add_title_button();
 }
 
@@ -166,7 +177,16 @@ unsafe extern "C" fn handle_click(gui: usize, button: u32) -> bool {
         }
         return true;
     }
+    if session_active() && actions::handle_click(gui, button) {
+        return true;
+    }
     if session_active() && manual_ui::handle_click(gui, button) {
+        return true;
+    }
+    if session_active() && prop_ui::handle_click(gui, button) {
+        return true;
+    }
+    if session_active() && library_ui::handle_click(gui, button) {
         return true;
     }
     session_active()
@@ -183,8 +203,15 @@ unsafe extern "C" fn initialize_editor(menu_mode: u8, reset_view: u8, constructo
     initialize(menu_mode, reset_view, constructor_mode);
     if session_active() {
         menu::add_exit_button();
-        locale::on_editor_entry();
+        // Reloads manual pages, glossary entries and locale text-file strings before either the
+        // legacy caption pass or the rich-label main-tools restyle asks for them.
         manual_ui::on_editor_gui();
+        locale::on_editor_entry();
+        stats::on_editor_entry();
+        prop_ui::on_editor_gui();
+        menu_ui::on_editor_gui();
+        library_ui::on_editor_gui();
+        saveload_ui::on_editor_gui();
     }
 }
 
@@ -195,8 +222,38 @@ unsafe extern "C" fn editor_label_pass_pre() {
     }
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         manual_ui::tick();
+        menu_ui::tick();
+        library_ui::tick();
         locale::refresh_dynamic_captions();
     }));
+}
+
+/// Raw prelude for the ctrl+LMB full-stack count hook in `GUI_ClickFunc`.
+///
+/// The stolen instruction is `mov r8d, [r14+0x7a8]` (7 bytes). This prelude saves the volatile
+/// registers, passes the clicked body in `RCX`, calls `library_ui::full_stack_count`, moves its
+/// `EAX` result into `R8D` (skipping the saved R8 on restore), restores everything else and jumps
+/// to the branch continuation `0x14012ffd6`.
+fn library_buy_count_prelude(callback: usize) -> Vec<u8> {
+    let mut code = vec![
+        0x50, 0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41, 0x53,
+        0x53, // push rax..rbx
+        0x4c, 0x89, 0xf1, // mov rcx, r14
+        0x48, 0x83, 0xec,
+        0x20, // sub rsp, 0x20 (shadow space; 64-byte pushes keep 16 alignment)
+        0x48, 0xb8, // mov rax, imm64
+    ];
+    code.extend((callback as u64).to_le_bytes());
+    code.extend([
+        0xff, 0xd0, // call rax
+        0x41, 0x89, 0xc0, // mov r8d, eax
+        0x48, 0x83, 0xc4, 0x20, // add rsp, 0x20
+        0x5b, // pop rbx
+        0x41, 0x5b, 0x41, 0x5a, 0x41, 0x59, // pop r11, r10, r9
+        0x48, 0x83, 0xc4, 0x08, // add rsp, 8 (skip saved r8, keep callback result in r8d)
+        0x5a, 0x59, 0x58, // pop rdx, rcx, rax
+    ]);
+    code
 }
 
 /// Raw prelude for entry hooks on `Text_DrawSingleLineFormat` / `Text_DrawRotatedLabel`.
@@ -234,6 +291,39 @@ fn text_slot_hook_prelude(callback: usize) -> Vec<u8> {
     code
 }
 
+/// Raw prelude for the `~0e` glossary-child positioning call in `Text_ProcessTildeDirectives`.
+///
+/// The native call at `0x140162431` invokes `safeSetBodyPosition(child, x, y)` with `RCX=child`,
+/// `RDI=parent` and `XMM1/XMM2` the local position. The prelude stages `x/y` and the parent
+/// pointer, calls `engine::correct_glossary_position`, restores the adjusted floats, and forwards
+/// the original call so the callee returns straight to the native continuation.
+fn glossary_position_prelude(callback: usize) -> Vec<u8> {
+    let mut code: Vec<u8> = vec![
+        0x48, 0x83, 0xec, 0x40, // sub rsp, 0x40
+        0x48, 0x89, 0x4c, 0x24, 0x28, // mov [rsp+0x28], rcx
+        0xf3, 0x0f, 0x11, 0x4c, 0x24, 0x20, // movss [rsp+0x20], xmm1
+        0xf3, 0x0f, 0x11, 0x54, 0x24, 0x24, // movss [rsp+0x24], xmm2
+        0x48, 0x8b, 0xd7, // mov rdx, rdi
+        0x4c, 0x8d, 0x44, 0x24, 0x20, // lea r8, [rsp+0x20]
+        0x4c, 0x8d, 0x4c, 0x24, 0x24, // lea r9, [rsp+0x24]
+        0x48, 0xb8, // mov rax, imm64
+    ];
+    code.extend((callback as u64).to_le_bytes());
+    code.extend([
+        0xff, 0xd0, // call rax
+        0x48, 0x8b, 0x4c, 0x24, 0x28, // mov rcx, [rsp+0x28]
+        0xf3, 0x0f, 0x10, 0x4c, 0x24, 0x20, // movss xmm1, [rsp+0x20]
+        0xf3, 0x0f, 0x10, 0x54, 0x24, 0x24, // movss xmm2, [rsp+0x24]
+        0x48, 0xb8, // mov rax, imm64
+    ]);
+    code.extend((0x1_4005_21f0usize as u64).to_le_bytes());
+    code.extend([
+        0xff, 0xd0, // call rax (native safeSetBodyPosition)
+        0x48, 0x83, 0xc4, 0x40, // add rsp, 0x40
+    ]);
+    code
+}
+
 unsafe extern "C" fn load_level() -> bool {
     // The older community shortcut copies EditorExtended over Credits.
     // Restore the native script only for that exact pair; never touch the file.
@@ -256,11 +346,8 @@ unsafe extern "C" fn close_phase_three() -> bool {
 }
 
 unsafe extern "C" fn serialize_parts(library: usize, path: *const c_char) {
-    if !session_active() {
-        let serialize: unsafe extern "C" fn(usize, *const c_char) -> bool =
-            transmute(0x14024e3e0usize);
-        serialize(library, path);
-    }
+    // SAFETY: called on the game thread from the native close path with a live library and path.
+    unsafe { parts::serialize_parts(library, path) };
 }
 
 /// Bridge for a native void call replacement, or a callback in straight-line
@@ -399,6 +486,14 @@ unsafe fn install() -> patchy::Result {
         Ok(code)
     })?;
     patches.patch_call(
+        0x14012ec8b,
+        5,
+        aligned_call(
+            stats::commit_property_edit as *const (),
+            KeepReturn::Neither,
+        ),
+    )?;
+    patches.patch_call(
         0x1400d230e,
         5,
         aligned_call(serialize_parts as *const (), KeepReturn::Neither),
@@ -408,6 +503,17 @@ unsafe fn install() -> patchy::Result {
         5,
         aligned_call(initialize_editor as *const (), KeepReturn::Neither),
     )?;
+    // List_BuildScrollList entry: rewrite the legacy ED_SAVELOAD_LIST build arguments to the
+    // regular Shipworks list geometry/font before the native row buttons and slider are created.
+    patches.detour_trampoline(saveload_ui::LIST_BUILD_SITE, 7, |site| {
+        let mut code = Trampoline::new();
+        code.bytes(&saveload_ui::list_build_prelude(
+            saveload_ui::override_list_build_args as *const () as usize,
+        ));
+        site.replay_verbatim(&mut code);
+        site.resume(&mut code);
+        Ok(code)
+    })?;
     patches.patch_call(
         0x140240f04,
         5,
@@ -430,6 +536,23 @@ unsafe fn install() -> patchy::Result {
             flags: FlagPolicy::Preserve,
             keep_return: KeepReturn::Neither,
             before_call: &[],
+            after_call: &[],
+        });
+        site.replay_verbatim(&mut code);
+        site.resume(&mut code);
+        Ok(code)
+    })?;
+    // ObjectList_SetupGridLayout after it fills the owner-children scratch array (mov rax,[rbx+0xeb8])
+    // and before it assigns cells: lets the library search filter the visible grid while every body
+    // stays in the live EDITOR_LIBRARY node. RBX is the live ObjectList.
+    patches.detour_trampoline(0x14012e32e, 7, |site| {
+        let mut code = Trampoline::new();
+        code.call(CallBridge {
+            callback: library_ui::filter_layout_scratch as *const (),
+            incoming_stack: StackAlignment::Aligned16,
+            flags: FlagPolicy::Preserve,
+            keep_return: KeepReturn::Neither,
+            before_call: &[0x48, 0x89, 0xd9], // mov rcx, rbx
             after_call: &[],
         });
         site.replay_verbatim(&mut code);
@@ -480,6 +603,57 @@ unsafe fn install() -> patchy::Result {
         site.resume(&mut code);
         Ok(code)
     })?;
+    // ctrl+LMB full-stack count in GUI_ClickFunc's ED_LIBRARY_INV branch: detour the 7-byte
+    // `mov r8d,[r14+0x7a8]` so PART MENUS clamps to one click while real library tabs return a
+    // full-stack clone without detaching the prototype. This site is clear of hf_cargo's patch
+    // at 0x14016301f.
+    let buy_count_site = library_ui::LIBRARY_BUY_COUNT_SITE;
+    let buy_count_site_ok = crate::mem::readable(buy_count_site, 7)
+        && unsafe {
+            std::slice::from_raw_parts(buy_count_site as *const u8, 7)
+                == library_ui::LIBRARY_BUY_COUNT_STOLEN
+        };
+    if buy_count_site_ok {
+        patches.detour_trampoline(buy_count_site, 7, |_site| {
+            let mut code = Trampoline::new();
+            code.bytes(&library_buy_count_prelude(
+                library_ui::full_stack_count as *const () as usize,
+            ));
+            code.relative_jump(library_ui::LIBRARY_BUY_COUNT_CONTINUATION);
+            Ok(code)
+        })?;
+        log::info!(
+            "hf_extended_editor: ctrl+LMB library full-stack count hooked at {buy_count_site:#x}"
+        );
+    } else {
+        log::error!(
+            "hf_extended_editor: library ctrl+LMB site {buy_count_site:#x} bytes differ or unreadable"
+        );
+    }
+    // Glossary `~0e` child positioning inside `Text_ProcessTildeDirectives`: subtract ancestor
+    // offsets for `GL_GLOSSARY` children of labels nested under moved panels.
+    let glossary_site = 0x1_4016_2431usize;
+    let glossary_stolen = [0xe8, 0xba, 0xfd, 0xee, 0xff];
+    let glossary_site_ok = crate::mem::readable(glossary_site, glossary_stolen.len())
+        && unsafe {
+            std::slice::from_raw_parts(glossary_site as *const u8, glossary_stolen.len())
+                == glossary_stolen
+        };
+    if glossary_site_ok {
+        patches.detour_trampoline(glossary_site, glossary_stolen.len(), |site| {
+            let mut code = Trampoline::new();
+            code.bytes(&glossary_position_prelude(
+                engine::correct_glossary_position as *const () as usize,
+            ));
+            site.resume(&mut code);
+            Ok(code)
+        })?;
+        log::info!("hf_extended_editor: glossary position hook installed at {glossary_site:#x}");
+    } else {
+        log::error!(
+            "hf_extended_editor: glossary position site {glossary_site:#x} bytes differ or unreadable"
+        );
+    }
     price::install(&mut patches)?;
     patches.install_permanently()
 }

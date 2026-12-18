@@ -1,11 +1,13 @@
-//! Standalone extended-editor manual pages loaded from plain text files.
+//! Locale data and manual pages for the extended editor.
 //!
-//! Scans `Modloader/ext_ed/`, `Modloader/hf_extended_editor/` (recursive) and flat
-//! `Modloader/manual/` for `*.txt`, `*.seria` and `*.loc` files. Each file uses localization-like
-//! lines: `#PAGE_<n><TAB>rich-label markup` (or `#EXED_MANUAL_PAGE_<n>`), optional `#TITLE<TAB>...`
-//! (or `#EXED_MANUAL_TITLE`). Values are single-byte glyph markup passed straight to the native
-//! rich-label layout; UTF-8 files are converted to CP1251 glyph bytes automatically, and files
-//! already saved as single-byte ANSI/CP1251 bytes are read as-is.
+//! The mod reads the locale matching the game's `coreLanguage` setting (1 = Russian, 2 = English):
+//! `Modloader/ext_ed/exted_russian.seria` or `Modloader/ext_ed/exted_english.seria` (also searched
+//! under `Modloader/hf_extended_editor/`). Each file holds both the UI strings and the manual in
+//! localization-like lines: `#KEY<TAB>value`, `#PAGE_<n><TAB>rich-label markup`, `#TITLE<TAB>...`
+//! and `#GLOSS_<key><TAB>definition`. Values are single-byte glyph markup passed straight to the
+//! native rich-label layout; UTF-8 files are converted to the language's code page (CP1251 for
+//! Russian, CP1252 for English) automatically, and files already saved as single-byte text are read
+//! as-is. The old separate `manual.txt` / `locale.txt` files are no longer scanned.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::CStr;
@@ -14,17 +16,71 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use crate::engine;
+use crate::{engine, mem};
 
 static GLOSSARY: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
+static LOCALE: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
 
 fn glossary_lock() -> &'static Mutex<HashMap<String, Vec<u8>>> {
     GLOSSARY.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn locale_lock() -> &'static Mutex<HashMap<String, Vec<u8>>> {
+    LOCALE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Looks up a `#KEY<TAB>value` line from the text files (keys are case-insensitive, no `#`).
+pub(crate) fn locale_lookup(key: &str) -> Option<Vec<u8>> {
+    let normalized = key.trim().trim_start_matches('#').to_ascii_uppercase();
+    if normalized.is_empty() {
+        return None;
+    }
+    locale_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&normalized)
+        .cloned()
+}
+
 const ASSET_DIRS: &[&str] = &["Modloader/ext_ed", "Modloader/hf_extended_editor"];
-const FLAT_MANUAL_DIR: &str = "Modloader/manual";
+const ENGLISH_LOCALE_FILE: &str = "exted_english.seria";
+const RUSSIAN_LOCALE_FILE: &str = "exted_russian.seria";
+/// Global `coreLanguage` dword: 1 = Russian, 2 = English (`LoadDialogue` 0x1402253a0 reads it).
+const CORE_LANGUAGE: usize = 0x1_403c_0e1c;
+const _: () = assert!(CORE_LANGUAGE == 0x1403c0e1c);
 const MAX_PAGES: u32 = 128;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LocaleLanguage {
+    Russian,
+    English,
+}
+
+impl LocaleLanguage {
+    fn file_name(self) -> &'static str {
+        match self {
+            Self::Russian => RUSSIAN_LOCALE_FILE,
+            Self::English => ENGLISH_LOCALE_FILE,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Russian => "russian",
+            Self::English => "english",
+        }
+    }
+
+    fn from_core_language() -> Self {
+        // SAFETY: 1.163 image owns this dword; reading it has no side effects.
+        let value = mem::i32_or(CORE_LANGUAGE, 2);
+        if value == 1 {
+            Self::Russian
+        } else {
+            Self::English
+        }
+    }
+}
 
 pub(crate) struct Page {
     /// Raw single-byte rich-label markup (without trailing NUL).
@@ -41,19 +97,18 @@ fn game_root() -> Option<PathBuf> {
     exe.parent().map(Path::to_path_buf)
 }
 
-fn is_page_file(path: &Path) -> bool {
+fn is_locale_file(path: &Path) -> bool {
     path.is_file()
         && path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("txt")
-                    || ext.eq_ignore_ascii_case("seria")
-                    || ext.eq_ignore_ascii_case("loc")
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                name.eq_ignore_ascii_case(ENGLISH_LOCALE_FILE)
+                    || name.eq_ignore_ascii_case(RUSSIAN_LOCALE_FILE)
             })
 }
 
-fn collect_page_files(directory: &Path, depth: u8, out: &mut Vec<PathBuf>) {
+fn collect_locale_files(directory: &Path, depth: u8, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(directory) else {
         return;
     };
@@ -61,33 +116,58 @@ fn collect_page_files(directory: &Path, depth: u8, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             if depth > 0 {
-                collect_page_files(&path, depth - 1, out);
+                collect_locale_files(&path, depth - 1, out);
             }
             continue;
         }
-        if is_page_file(&path) {
+        if is_locale_file(&path) {
             out.push(path);
         }
     }
 }
 
-fn page_files(root: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
+/// Files for the current game language; if Russian is selected but no Russian file exists, falls
+/// back to the English file and returns the encoding language actually used.
+fn locale_files(root: &Path) -> (Vec<PathBuf>, LocaleLanguage) {
+    let mut all = Vec::new();
     for directory in ASSET_DIRS {
-        collect_page_files(&root.join(directory), 4, &mut files);
+        collect_locale_files(&root.join(directory), 4, &mut all);
     }
-    // Flat files in Modloader/manual/ only; module subdirectories belong to hf_manual.
-    if let Ok(entries) = fs::read_dir(root.join(FLAT_MANUAL_DIR)) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if is_page_file(&path) {
-                files.push(path);
-            }
+    all.sort();
+    all.dedup();
+
+    let selected = LocaleLanguage::from_core_language();
+    let wanted = selected.file_name();
+    let matching: Vec<PathBuf> = all
+        .iter()
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case(wanted))
+        })
+        .cloned()
+        .collect();
+    if !matching.is_empty() {
+        return (matching, selected);
+    }
+    if selected == LocaleLanguage::Russian {
+        let english: Vec<PathBuf> = all
+            .iter()
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.eq_ignore_ascii_case(ENGLISH_LOCALE_FILE))
+            })
+            .cloned()
+            .collect();
+        if !english.is_empty() {
+            log::warn!(
+                "hf_extended_editor: {RUSSIAN_LOCALE_FILE} not found; using {ENGLISH_LOCALE_FILE} while coreLanguage=1"
+            );
+            return (english, LocaleLanguage::English);
         }
     }
-    files.sort();
-    files.dedup();
-    files
+    (Vec::new(), selected)
 }
 
 fn cp1251_char(character: char) -> u8 {
@@ -123,31 +203,83 @@ fn cp1251_char(character: char) -> u8 {
     }
 }
 
-/// Returns single-byte glyph bytes: UTF-8 input is converted to CP1251, invalid UTF-8 is treated
-/// as legacy single-byte text and kept verbatim.
-fn glyph_bytes(raw: &[u8]) -> Vec<u8> {
+fn cp1252_char(character: char) -> u8 {
+    match character {
+        '\u{0000}'..='\u{007F}' | '\u{00A0}'..='\u{00FF}' => character as u32 as u8,
+        '\u{20AC}' => 0x80,
+        '\u{201A}' => 0x82,
+        '\u{0192}' => 0x83,
+        '\u{201E}' => 0x84,
+        '\u{2026}' => 0x85,
+        '\u{2020}' => 0x86,
+        '\u{2021}' => 0x87,
+        '\u{02C6}' => 0x88,
+        '\u{2030}' => 0x89,
+        '\u{0160}' => 0x8A,
+        '\u{2039}' => 0x8B,
+        '\u{0152}' => 0x8C,
+        '\u{017D}' => 0x8E,
+        '\u{2018}' => 0x91,
+        '\u{2019}' => 0x92,
+        '\u{201C}' => 0x93,
+        '\u{201D}' => 0x94,
+        '\u{2022}' => 0x95,
+        '\u{2013}' => 0x96,
+        '\u{2014}' => 0x97,
+        '\u{02DC}' => 0x98,
+        '\u{2122}' => 0x99,
+        '\u{0161}' => 0x9A,
+        '\u{203A}' => 0x9B,
+        '\u{0153}' => 0x9C,
+        '\u{017E}' => 0x9E,
+        '\u{0178}' => 0x9F,
+        other => {
+            if other.is_ascii() {
+                other as u8
+            } else {
+                b'?'
+            }
+        }
+    }
+}
+
+/// Returns single-byte glyph bytes: UTF-8 input is converted to CP1251 (Russian) or CP1252
+/// (English), invalid UTF-8 is treated as legacy single-byte text and kept verbatim.
+fn glyph_bytes(raw: &[u8], language: LocaleLanguage) -> Vec<u8> {
     let bytes = raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(raw);
     match std::str::from_utf8(bytes) {
-        Ok(text) => text.chars().map(cp1251_char).collect(),
+        Ok(text) => text
+            .chars()
+            .map(|character| match language {
+                LocaleLanguage::Russian => cp1251_char(character),
+                LocaleLanguage::English => cp1252_char(character),
+            })
+            .collect(),
         Err(_) => bytes.to_vec(),
     }
 }
 
-/// Loads all manual pages and the optional title from the page files.
+/// Loads the selected locale's UI strings, manual pages, title and glossary definitions.
 pub(crate) fn load() -> ManualData {
     let Some(root) = game_root() else {
         return fallback_data();
     };
-    let files = page_files(&root);
+    let (files, encoding_language) = locale_files(&root);
     let mut pages: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
     let mut title: Vec<u8> = Vec::new();
     let mut glossaries: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut locale_strings: HashMap<String, Vec<u8>> = HashMap::new();
 
     for file in &files {
+        log::info!(
+            "hf_extended_editor: loading {} locale file {}",
+            encoding_language.label(),
+            file.display()
+        );
         let Ok(raw) = fs::read(file) else {
             continue;
         };
-        for raw_line in glyph_bytes(&raw).split(|&byte| byte == b'\n') {
+        for raw_line in glyph_bytes(&raw, encoding_language).split(|&byte| byte == b'\n') {
             let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
             if line.is_empty() || line[0] != b'#' {
                 continue;
@@ -185,35 +317,52 @@ pub(crate) fn load() -> ManualData {
                 if !name.is_empty() && !value.is_empty() {
                     glossaries.insert(format!("GLOSS_{name}"), value);
                 }
-            } else if key.starts_with('#') {
-                log::debug!(
-                    "hf_extended_editor manual: {}: unknown key {key} ignored",
-                    file.display()
-                );
+            } else if let Some(name) = key.strip_prefix('#') {
+                if !name.is_empty() && !value.is_empty() {
+                    locale_strings.insert(name.to_string(), value);
+                } else {
+                    log::debug!(
+                        "hf_extended_editor manual: {}: empty locale key {key} ignored",
+                        file.display()
+                    );
+                }
             }
         }
     }
 
     let glossary_count = glossaries.len();
+    let locale_count = locale_strings.len();
     *glossary_lock()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = glossaries;
+    *locale_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = locale_strings;
 
+    if files.is_empty() {
+        log::warn!(
+            "hf_extended_editor: no {RUSSIAN_LOCALE_FILE} or {ENGLISH_LOCALE_FILE} found under {:?}; showing the fallback page",
+            ASSET_DIRS
+        );
+    }
     let mut loaded: Vec<Page> = pages.into_values().map(|markup| Page { markup }).collect();
     if loaded.is_empty() {
         log::warn!(
-            "hf_extended_editor manual: no #PAGE_<n> entries found in the manual text files; \
-             showing the fallback page"
+            "hf_extended_editor manual: no #PAGE_<n> entries found in the {} locale file(s); \
+             showing the fallback page",
+            encoding_language.label()
         );
         loaded.push(Page {
             markup: fallback_markup(),
         });
     }
     log::info!(
-        "hf_extended_editor manual: loaded {} page(s) and {} glossary entr(ies) from {} file(s)",
+        "hf_extended_editor manual: loaded {} page(s), {} glossary entr(ies) and {} locale string(s) from {} {} file(s)",
         loaded.len(),
         glossary_count,
-        files.len()
+        locale_count,
+        files.len(),
+        encoding_language.label()
     );
     ManualData {
         pages: loaded,
@@ -265,7 +414,8 @@ fn fallback_data() -> ManualData {
 fn fallback_markup() -> Vec<u8> {
     let text = "{font=flash_large}{align=2}{color=4294967295}EXTENDED EDITOR MANUAL@12\
         {font=dinpro_16_med}{align=0}{max=820}\
-        Put the manual text in Modloader/ext_ed/manual.txt (or .seria): \
+        Put the manual text and strings in Modloader/ext_ed/exted_english.seria or \
+        Modloader/ext_ed/exted_russian.seria: \
         #PAGE_1<TAB>{font=flash_large}{align=2}{color=4294967295}Title@12{font=dinpro_16_med}{align=0}{max=820}Body text.@10\
         Page numbers are read in numeric order. Rich-label markup supports fonts, {align=...}, \
         {color=...}, {max=...}, {animation=...}, @ line breaks and {glossary=DISPLAY,GLOSS_KEY}.";

@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::engine::{self, RootSpec};
+use crate::locale;
 use crate::mem;
 use crate::pages::{self, Page};
 
@@ -38,8 +39,6 @@ const FALLBACK_BOX_SIZE: (f32, f32) = (90.0, 80.0);
 
 const PANEL_BASE: (f32, f32) = (0.0, 0.0);
 const PANEL_SIZE: (f32, f32) = (980.0, 610.0);
-const PANEL_BG_ANIMATION_NAME: &str = "ext_ed_background";
-const PANEL_BG_ANIMATION: &[u8] = b"ext_ed_background\0";
 const BUTTON_ANIMATION_NAME: &str = "ext_ed_manual_button";
 const BUTTON_ANIMATION: &[u8] = b"ext_ed_manual_button\0";
 const SLIDE_DISTANCE: f32 = 1000.0;
@@ -58,9 +57,9 @@ const FALLBACK_BOX_ART: &[u8] = b"note_mini_close\0";
 const FALLBACK_BOX_ART_SCALE: f32 = 1.7;
 const FALLBACK_BOX_MARKUP: &[u8] = b"{font=flash_large}{align=2}{color=4294967295}M\0";
 const EMPTY_MARKUP: &[u8] = b"\0";
-const PREV_MARKUP: &[u8] = b"{font=dinpro_18_med}{align=2}{color=4294967295}PREV\0";
-const NEXT_MARKUP: &[u8] = b"{font=dinpro_18_med}{align=2}{color=4294967295}NEXT\0";
-const CLOSE_MARKUP: &[u8] = b"{font=flash_large}{align=2}{color=4294967295}X\0";
+const PREV_STYLE: &[u8] = b"{font=dinpro_18_med}{align=2}{color=4294967295}";
+const NEXT_STYLE: &[u8] = b"{font=dinpro_18_med}{align=2}{color=4294967295}";
+const CLOSE_STYLE: &[u8] = b"{font=flash_large}{align=2}{color=4294967295}";
 const STATUS_MARKUP: &[u8] = b"{font=dinpro_16_med}{align=2}{color=4294967295} \0";
 const PANEL_MARKUP: &[u8] = b"{font=dinpro_16_med}{align=0}{max=820} \0";
 
@@ -208,12 +207,6 @@ fn build_elements() {
         log::info!("hf_extended_editor: built EXED_MANUAL_BOX {gui:#x}");
     }
 
-    let panel_has_background = engine::animation(PANEL_BG_ANIMATION_NAME) != 0;
-    if !panel_has_background {
-        log::warn!(
-            "hf_extended_editor: missing animation '{PANEL_BG_ANIMATION_NAME}'; manual panel will have no background"
-        );
-    }
     let panel = unsafe {
         engine::build_root(&RootSpec {
             name: PANEL_NAME,
@@ -224,7 +217,7 @@ fn build_elements() {
             stage: STAGE_PANEL,
             font: FONT_DINPRO,
             scale: 1.0,
-            background: panel_has_background.then_some(PANEL_BG_ANIMATION),
+            background: None,
             sprite_scale: 1.0,
             focusable: false,
             clickable: false,
@@ -235,10 +228,14 @@ fn build_elements() {
         log::info!("hf_extended_editor: built EXED_MANUAL_PANEL {gui:#x}");
     }
 
+    let prev_markup = caption_markup(
+        PREV_STYLE,
+        &locale::localized_caption_keyed("PREV", "MANUAL_PREV", Some("EXED_MANUAL_PREV")),
+    );
     let prev = unsafe {
         engine::build_root(&RootSpec {
             name: PREV_NAME,
-            markup: PREV_MARKUP,
+            markup: &prev_markup,
             width: PREV_SIZE.0,
             height: PREV_SIZE.1,
             position: (
@@ -258,10 +255,14 @@ fn build_elements() {
         PREV.store(gui, Ordering::Relaxed);
     }
 
+    let next_markup = caption_markup(
+        NEXT_STYLE,
+        &locale::localized_caption_keyed("NEXT", "MANUAL_NEXT", Some("EXED_MANUAL_NEXT")),
+    );
     let next = unsafe {
         engine::build_root(&RootSpec {
             name: NEXT_NAME,
-            markup: NEXT_MARKUP,
+            markup: &next_markup,
             width: NEXT_SIZE.0,
             height: NEXT_SIZE.1,
             position: (
@@ -281,10 +282,14 @@ fn build_elements() {
         NEXT.store(gui, Ordering::Relaxed);
     }
 
+    let close_markup = caption_markup(
+        CLOSE_STYLE,
+        &locale::localized_caption_keyed("X", "MANUAL_CLOSE", Some("EXED_MANUAL_CLOSE")),
+    );
     let close = unsafe {
         engine::build_root(&RootSpec {
             name: CLOSE_NAME,
-            markup: CLOSE_MARKUP,
+            markup: &close_markup,
             width: CLOSE_SIZE.0,
             height: CLOSE_SIZE.1,
             position: (
@@ -341,7 +346,18 @@ fn build_elements() {
         STATUS.load(Ordering::Relaxed),
     ] {
         if element != 0 {
-            engine::hide(element);
+            engine::raise_glossary_children(element);
+        }
+    }
+    for element in [
+        PANEL.load(Ordering::Relaxed),
+        PREV.load(Ordering::Relaxed),
+        NEXT.load(Ordering::Relaxed),
+        CLOSE.load(Ordering::Relaxed),
+        STATUS.load(Ordering::Relaxed),
+    ] {
+        if element != 0 {
+            engine::set_visible_with_glossary(element, false);
         }
     }
     SLIDE_STATE.store(CLOSED, Ordering::Relaxed);
@@ -383,6 +399,14 @@ fn random_index(length: usize) -> usize {
     (hasher.finish() as usize) % length
 }
 
+fn caption_markup(style: &[u8], caption: &[u8]) -> Vec<u8> {
+    let mut markup = Vec::with_capacity(style.len() + caption.len() + 1);
+    markup.extend_from_slice(style);
+    markup.extend_from_slice(caption);
+    markup.push(0);
+    markup
+}
+
 fn apply_page(index: usize) {
     let (markup, total) = {
         let pages = PAGES
@@ -403,11 +427,8 @@ fn apply_page(index: usize) {
         if markup.is_empty() {
             markup.push(b' ');
         }
-        clear_glossary_children(panel_gui);
         // SAFETY: panel_gui is a live manual element on the game thread.
-        unsafe { engine::layout_markup(panel_gui, &markup) };
-        raise_glossary_children(panel_gui);
-        apply_page_background(panel_gui);
+        unsafe { engine::relayout_markup_with_glossary(panel_gui, &markup) };
     }
 
     let status_gui = STATUS.load(Ordering::Relaxed);
@@ -423,80 +444,10 @@ fn apply_page(index: usize) {
         }
         markup.extend_from_slice(format!("{}/{}", index + 1, total).as_bytes());
         // SAFETY: status_gui is a live manual element on the game thread.
-        unsafe { engine::layout_markup(status_gui, &markup) };
+        unsafe { engine::relayout_markup_with_glossary(status_gui, &markup) };
     }
 
     log::info!("hf_extended_editor: manual page {}/{}", index + 1, total);
-}
-
-const GLOSSARY_NAME: &[u8] = b"GL_GLOSSARY\0";
-
-/// Re-laying out the panel rich label does not destroy the previous page's `GL_GLOSSARY` child
-/// elements, so blue link words from earlier pages stayed on screen. Kill the manual panel's old
-/// glossary children through the native body-kill slot before laying out the new page.
-fn clear_glossary_children(panel_gui: usize) {
-    for child in engine::children(panel_gui) {
-        if !engine::name_is(child, GLOSSARY_NAME) || engine::state(child).unwrap_or(0) == 0 {
-            continue;
-        }
-        let vtable = mem::pointer(child);
-        let kill_address = if vtable == 0 {
-            0
-        } else {
-            mem::pointer(vtable + 0x48)
-        };
-        if kill_address == 0 {
-            continue;
-        }
-        let kill: unsafe extern "C" fn(*mut u8) = unsafe { std::mem::transmute(kill_address) };
-        // SAFETY: child is a live attached GUI node on the game thread; vtable+0x48 is Body_Kill.
-        unsafe { kill(child as *mut u8) };
-        log::info!("hf_extended_editor: manual cleared stale GL_GLOSSARY child {child:#x}");
-    }
-}
-
-/// `Gui_LayoutText` creates `GL_GLOSSARY` child elements from `{glossary=...}` markup with the
-/// default low stage, so the panel's own stage (above the editor panels) draws its opaque body over
-/// them. Raise only those manual-panel children just above their parent; vanilla dialogue elements
-/// and their glossary links are left untouched.
-fn raise_glossary_children(panel_gui: usize) {
-    let panel_stage = mem::i32_or(panel_gui + engine::BODY_STAGE, STAGE_PANEL);
-    let target_stage = panel_stage + 1;
-    for child in engine::children(panel_gui) {
-        if !engine::name_is(child, GLOSSARY_NAME) || engine::state(child).unwrap_or(0) == 0 {
-            continue;
-        }
-        let old_stage = mem::i32_or(child + engine::BODY_STAGE, 0);
-        // SAFETY: child is a live GUI node attached to the manual panel on the game thread.
-        unsafe {
-            mem::write::<i32>(child + engine::BODY_STAGE, target_stage);
-            mem::write::<f32>(child + engine::BODY_OPACITY, 1.0);
-            mem::write::<f32>(child + engine::BODY_COMPUTED_OPACITY, 1.0);
-        }
-        engine::show(child);
-        log::info!(
-            "hf_extended_editor: manual GL_GLOSSARY child {child:#x} stage {old_stage} -> {target_stage}"
-        );
-    }
-}
-
-fn apply_page_background(panel_gui: usize) {
-    let anim = engine::animation(PANEL_BG_ANIMATION_NAME);
-    if anim == 0 {
-        return;
-    }
-    let scale = engine::animation_extent(anim)
-        .map(|(width, height)| (PANEL_SIZE.0 / width).min(PANEL_SIZE.1 / height))
-        .unwrap_or(1.0);
-    if engine::set_background_animation(panel_gui, PANEL_BG_ANIMATION_NAME, scale) {
-        log::info!(
-            "hf_extended_editor: manual page background '{PANEL_BG_ANIMATION_NAME}' (scale {scale:.3})"
-        );
-    } else {
-        log::warn!(
-            "hf_extended_editor: could not switch panel background to '{PANEL_BG_ANIMATION_NAME}'"
-        );
-    }
 }
 
 fn place_panel_children(x: f32, y: f32) {
@@ -556,7 +507,7 @@ fn step_slide(frame: u64) {
                     CLOSE.load(Ordering::Relaxed),
                     STATUS.load(Ordering::Relaxed),
                 ] {
-                    engine::hide(element);
+                    engine::set_visible_with_glossary(element, false);
                 }
                 log::info!("hf_extended_editor: manual slide CLOSED at frame {frame}");
             }
@@ -658,7 +609,7 @@ fn open_panel() {
         STATUS.load(Ordering::Relaxed),
     ] {
         if element != 0 {
-            engine::show(element);
+            engine::set_visible_with_glossary(element, true);
         }
     }
     apply_page(PAGE_INDEX.load(Ordering::Relaxed));

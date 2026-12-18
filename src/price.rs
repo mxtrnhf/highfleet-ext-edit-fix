@@ -144,9 +144,16 @@ unsafe extern "C" fn begin_edit() {
     let original_price = price.read();
     // The native display setter passes through f32. Seed the input with the
     // exact integer, including prices that cannot be represented by that float.
-    menu::assign_string(control + VALUE_STRING, original_price.to_string().as_bytes());
+    menu::assign_string(
+        control + VALUE_STRING,
+        original_price.to_string().as_bytes(),
+    );
     if let Ok(mut edit) = EDIT.lock() {
-        *edit = Some(Edit { control, target, original_price });
+        *edit = Some(Edit {
+            control,
+            target,
+            original_price,
+        });
     }
 }
 
@@ -216,21 +223,28 @@ unsafe fn save_price(control: usize, edit: Edit) -> Result<bool, String> {
 pub unsafe fn install(patches: &mut PatchSession) -> patchy::Result {
     // SAFETY: Verified Steam 1.163 sites. The first replaces the stock price
     // getter call; the others replay whole register/stack-relative instructions.
-    patches.patch_call(0x14014d4f2, 5, aligned_call(display_price as *const (), KeepReturn::Rax))?;
+    patches.patch_call(
+        0x14014d4f2,
+        5,
+        aligned_call(display_price as *const (), KeepReturn::Rax),
+    )?;
     for (address, length, bridge) in [
         (
-            0x1400c9914, 7,
+            0x1400c9914,
+            7,
             patchy::CallBridge {
                 before_call: &[0x48, 0x89, 0xf1], // mov rcx, rsi (new price row)
                 ..aligned_call(label_row as *const (), KeepReturn::Neither)
             },
         ),
         (
-            0x14025f24f, 7,
+            0x14025f24f,
+            7,
             aligned_call(begin_edit as *const (), KeepReturn::Neither),
         ),
         (
-            0x14012d920, 6,
+            0x14012d920,
+            6,
             patchy::CallBridge {
                 incoming_stack: StackAlignment::Offset8,
                 ..aligned_call(finish_edit as *const (), KeepReturn::Neither)

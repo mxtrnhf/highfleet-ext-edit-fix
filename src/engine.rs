@@ -1,4 +1,4 @@
-﻿//! Native GUI construction and inspection for the 1.163 build.
+//! Native GUI construction and inspection for the 1.163 build.
 //!
 //! Portions adapted from `hf_manual` v0.1.0 (MIT, Copyright (c) 2026 Duumvir-hf).
 //! The construction recipe is the same one `hf_cargo::reset` uses for its fresh panel child:
@@ -32,6 +32,9 @@ const GUI_LOOKUP_STRING: usize = 0x1_401a_e090;
 const GUI_SET_SPRITE_ANIMATION: usize = 0x1_4005_2a10;
 const STRING_ASSIGN_LEN: usize = 0x1_4000_56e0;
 const STRING_TIDY: usize = 0x1_4000_6d70;
+const RESET_GUI_STRINGS: usize = 0x1_4015_cc30;
+const OBJECT_ARRAY_DELETE_ALL: usize = 0x1_4004_bb10;
+const BODY_GET_INHERITED_STAGE: usize = 0x1_4003_3b00;
 
 const NODE_ADD_SLOT: usize = 0x50;
 const GUI_LOAD_SLOT: usize = 0x88;
@@ -39,6 +42,7 @@ const GUI_LOAD_SLOT: usize = 0x88;
 // Node / Body / Gui fields.
 pub(crate) const NODE_STATE: usize = 0x48;
 pub(crate) const BODY_MASTER_TARGET: usize = 0x88;
+pub(crate) const BODY_CODE: usize = 0x28;
 pub(crate) const BODY_POSITION_X: usize = 0x128;
 pub(crate) const BODY_POSITION_Y: usize = 0x12c;
 /// Stored home position the map panel shake adds its offset to.
@@ -52,6 +56,10 @@ pub(crate) const BODY_LAYER: usize = 0x1f0;
 pub(crate) const BODY_STAGE: usize = 0x8d8;
 pub(crate) const NODE_CHILDREN: usize = 0x100;
 pub(crate) const BODY_HUD_READY: usize = 0x910;
+/// When set, `Body_Draw` renders the body's mesh polygon filled with `BODY_MESH_COLOR`.
+pub(crate) const BODY_MESH_RENDER: usize = 0x8ec;
+/// ARGB fill for the mesh polygon (alpha is multiplied by computed opacity).
+pub(crate) const BODY_MESH_COLOR: usize = 0x8f0;
 pub(crate) const BODY_OPACITY: usize = 0x8f8;
 pub(crate) const BODY_SPRITES: usize = 0x8c0;
 pub(crate) const BODY_GUI: usize = 0x91c;
@@ -85,9 +93,17 @@ pub(crate) const GUI_TEXT_WIDTH: usize = 0xd70;
 pub(crate) const GUI_TEXT_HEIGHT: usize = 0xd74;
 pub(crate) const GUI_GLYPH_COUNT: usize = 0xd7c;
 pub(crate) const GUI_LABEL_COLOUR: usize = 0xd84;
+/// Legacy `Gui` fields used by the main-tools restyle: value names for the state `Distortion`
+/// resources, the resolved `TextGrid` handle and the `Panel` top-hat name.
+pub(crate) const GUI_BACKNAME: usize = 0xab8;
+pub(crate) const GUI_BACKNAME_FOCUS: usize = 0xad8;
+pub(crate) const GUI_BACKNAME_USE: usize = 0xaf8;
+pub(crate) const GUI_MEDIA_HANDLE: usize = 0xb78;
 pub(crate) const GUI_FONT: usize = 0xd88;
 pub(crate) const GUI_FONT_SCALE: usize = 0xda8;
 pub(crate) const GUI_FONT_BLEND: usize = 0xdac;
+/// Set on `GL_GLOSSARY` children created by `Gui_LayoutText`.
+pub(crate) const GUI_GLOSSARY_LINK: usize = 0xe04;
 pub(crate) const GUI_ALIGN: usize = 0xdb4;
 pub(crate) const GUI_TEXT_SHIFT_X: usize = 0xdbc;
 pub(crate) const GUI_TEXT_SHIFT_Y: usize = 0xdc0;
@@ -392,6 +408,170 @@ pub(crate) fn set_background_animation(gui: usize, name: &str, scale: f32) -> bo
     true
 }
 
+/// Clears the legacy GUI state names and the resolved `TextGrid` handle (`resetGuiStrings`).
+pub(crate) fn reset_gui_strings(gui: usize) {
+    if gui == 0 || !mem::readable(gui, 8) {
+        return;
+    }
+    let reset: unsafe extern "C" fn(*mut u8) = unsafe { std::mem::transmute(RESET_GUI_STRINGS) };
+    // SAFETY: `gui` is a live element on the game thread.
+    unsafe { reset(gui as *mut u8) };
+}
+
+/// Releases every background sprite in the element's sprite vector (`ObjectArray_DeleteAll`).
+pub(crate) fn clear_sprites(gui: usize) {
+    if gui == 0 || !mem::readable(gui, GUI_SIZE) {
+        return;
+    }
+    let clear: unsafe extern "C" fn(usize) =
+        unsafe { std::mem::transmute(OBJECT_ARRAY_DELETE_ALL) };
+    // SAFETY: `gui` is a live element on the game thread.
+    unsafe { clear(gui) };
+}
+
+/// Effective stage after walking the master chain (`Body_GetInheritedStage(gui, 0)`).
+pub(crate) fn effective_stage(gui: usize) -> i32 {
+    if gui == 0 || !mem::readable(gui, 0x8dc) {
+        return 0;
+    }
+    let inherited: unsafe extern "C" fn(usize, i32) -> i32 =
+        unsafe { std::mem::transmute(BODY_GET_INHERITED_STAGE) };
+    // SAFETY: `gui` is a live Body on the game thread.
+    unsafe { inherited(gui, 0) }
+}
+
+/// Adds one background sprite fitted to `(width, height)` and returns it.
+///
+/// Unlike `set_background_animation`, this appends a fresh `Sprite` (the native `SetBackground_`
+/// is `Body_AddSprite`) and resolves the animation first so a missing resource is logged instead
+/// of drawing nothing. Clear existing sprites before calling when replacing an element's look.
+pub(crate) fn add_background_fit(
+    gui: usize,
+    animation_name: &str,
+    width: f32,
+    height: f32,
+) -> Option<usize> {
+    if gui == 0 || animation_name.is_empty() || animation_name.len() > 128 {
+        return None;
+    }
+    let anim = animation(animation_name);
+    if anim == 0 {
+        log::warn!("hf_extended_editor: background animation '{animation_name}' is not loaded");
+        return None;
+    }
+    let (extent_x, extent_y) = animation_extent(anim).unwrap_or((0.0, 0.0));
+    let Ok(name) = std::ffi::CString::new(animation_name) else {
+        return None;
+    };
+    let add: unsafe extern "C" fn(*mut u8, i32, *const i8, f32, u8, i32) -> usize =
+        unsafe { std::mem::transmute(SET_BACKGROUND) };
+    // SAFETY: `gui` is a live element; `name` is NUL-terminated.
+    let sprite = unsafe { add(gui as *mut u8, 0, name.as_ptr(), -1.0, 0, -1) };
+    if sprite == 0 {
+        return None;
+    }
+    let scale_x = if extent_x > 0.0 {
+        width / extent_x
+    } else {
+        1.0
+    };
+    let scale_y = if extent_y > 0.0 {
+        height / extent_y
+    } else {
+        1.0
+    };
+    unsafe {
+        mem::write::<f32>(sprite + SPRITE_SCALE_X, scale_x);
+        mem::write::<f32>(sprite + SPRITE_SCALE_Y, scale_y);
+    }
+    Some(sprite)
+}
+
+/// `Body::b2f` (Box2D fixture) and `Body::b2b` (Box2D body) pointers.
+const BODY_FIXTURE: usize = 0x168;
+const BODY_B2BODY: usize = 0x178;
+/// `b2Body::DestroyFixture(b2Fixture*)` and `Body::CreateFixture(Body* owner)`.
+const B2BODY_DESTROY_FIXTURE: usize = 0x1_4031_9e80;
+const BODY_CREATE_FIXTURE: usize = 0x1_4004_b530;
+
+/// Rebuilds a live GUI element's 4-gon shell mesh and hitbox to `(width, height)`.
+///
+/// Root GUI bodies also carry a Box2D fixture built from the mesh at native build time;
+/// `Body_PickAtPoint` requires a point to pass both the `+0x218/+0x21c` rectangle and that
+/// fixture, so a resized Panel keeps its old pick/drag box unless the fixture is recreated.
+pub(crate) fn resize_gui(gui: usize, width: f32, height: f32) {
+    if gui == 0 || !mem::readable(gui, GUI_SIZE) {
+        return;
+    }
+    let handle: HandleMeshFn = unsafe { std::mem::transmute(HANDLE_BODY_MESH) };
+    // SAFETY: `gui` is a live Body with its own mesh; same call `CreateShell`/`build_mesh` use.
+    unsafe {
+        handle(
+            gui as *mut u8,
+            MESH_SIDES,
+            width * MESH_VERTEX,
+            height * MESH_VERTEX,
+        );
+        mem::write::<f32>(gui + BODY_HITBOX_WIDTH, width);
+        mem::write::<f32>(gui + BODY_HITBOX_HEIGHT, height);
+    }
+    rebuild_fixture(gui);
+}
+
+/// Recreates a root GUI body's Box2D fixture from its rebuilt mesh.
+fn rebuild_fixture(gui: usize) {
+    let fixture = mem::pointer(gui + BODY_FIXTURE);
+    if fixture == 0 {
+        // Child GUI elements are not reflected as Box2D bodies and have no fixture.
+        return;
+    }
+    // A root child of Level_m_world owns its own b2Body; a Frame-owned child uses its master's.
+    let mut body = mem::pointer(gui + BODY_B2BODY);
+    let mut owner = gui;
+    if body == 0 {
+        let master = mem::pointer(gui + BODY_MASTER_TARGET);
+        if master != 0 {
+            body = mem::pointer(master + BODY_B2BODY);
+            owner = master;
+        }
+    }
+    if body == 0 {
+        return;
+    }
+    // SAFETY: `body` is the live b2Body that owns `fixture`.
+    unsafe {
+        let destroy: unsafe extern "C" fn(*mut u8, *mut u8) =
+            std::mem::transmute(B2BODY_DESTROY_FIXTURE);
+        destroy(body as *mut u8, fixture as *mut u8);
+        mem::write::<usize>(gui + BODY_FIXTURE, 0);
+    }
+    // SAFETY: same owner Body_Reflect used; the mesh was rebuilt above.
+    let create: unsafe extern "C" fn(*mut u8, *mut u8) -> bool =
+        unsafe { std::mem::transmute(BODY_CREATE_FIXTURE) };
+    let ok = unsafe { create(gui as *mut u8, owner as *mut u8) };
+    log::info!(
+        "hf_extended_editor: rebuilt resized GUI Box2D fixture gui={gui:#x} owner={owner:#x} ok={ok}"
+    );
+}
+
+/// Calls the element's `+0x88` load virtual (reload background sprites and media).
+pub(crate) fn gui_load(gui: usize) {
+    if gui == 0 || !mem::readable(gui, 8) {
+        return;
+    }
+    let vtable = mem::pointer(gui);
+    if vtable == 0 {
+        return;
+    }
+    let load_address = mem::pointer(vtable + GUI_LOAD_SLOT);
+    if load_address == 0 {
+        return;
+    }
+    let load: unsafe extern "C" fn(*mut u8) = unsafe { std::mem::transmute(load_address) };
+    // SAFETY: `gui` is a live element on the game thread.
+    unsafe { load(gui as *mut u8) };
+}
+
 /// Resolves a localized string key through `Gui_LookupStringByKey`; the returned bytes are the
 /// engine's own single-byte glyph bytes (CP1251 for Russian), preserved verbatim.
 pub(crate) fn lookup_string_raw(key: &str) -> Option<Vec<u8>> {
@@ -635,6 +815,112 @@ pub(crate) unsafe fn build_root(spec: &RootSpec<'_>) -> Option<usize> {
     Some(gui)
 }
 
+/// Builds one fresh native `Gui` attached to `parent` instead of the world root; `spec.position`
+/// is local to the parent.
+///
+/// # Safety
+///
+/// Called on the game thread while `parent` is a live GUI node.
+pub(crate) unsafe fn build_child(parent: usize, spec: &RootSpec<'_>) -> Option<usize> {
+    if parent == 0 || !mem::readable(parent, 0x18) {
+        log::error!(
+            "hf_extended_editor child: parent is not a live GUI for {}",
+            String::from_utf8_lossy(spec.name)
+        );
+        return None;
+    }
+
+    let new: NewFn = unsafe { std::mem::transmute(GUI_NEW) };
+    let constructor: ConstructorFn = unsafe { std::mem::transmute(GUI_CONSTRUCTOR) };
+    let raw = unsafe { new(GUI_SIZE) };
+    if raw.is_null() {
+        return None;
+    }
+    let gui = unsafe { constructor(raw, 0) } as usize;
+    if gui == 0 || !mem::readable(gui, GUI_SIZE) {
+        return None;
+    }
+
+    unsafe { assign(gui + GUI_IDENTIFIER, spec.name) };
+    unsafe {
+        write_shell_flags(gui, spec);
+        build_mesh(gui, spec.width, spec.height);
+    }
+
+    let set_position: SetPositionFn = unsafe { std::mem::transmute(GUI_SET_POSITION) };
+    let requested = [spec.position.0, spec.position.1];
+    unsafe { set_position(gui as *mut u8, requested.as_ptr()) };
+
+    // Register by identifier; registration recomputes the box from the mesh.
+    let register: CallFn = unsafe { std::mem::transmute(GUI_REGISTER) };
+    unsafe {
+        mem::write::<usize>(gui + GUI_REGISTRY_CELL, 0);
+        register(gui as *mut u8);
+        mem::write::<f32>(gui + BODY_HITBOX_WIDTH, spec.width);
+        mem::write::<f32>(gui + BODY_HITBOX_HEIGHT, spec.height);
+    }
+
+    // Attach to the live parent node; the position remains local to that parent.
+    let parent_vtable = unsafe { mem::read::<usize>(parent) };
+    let add: AddFn = unsafe { std::mem::transmute(mem::pointer(parent_vtable + NODE_ADD_SLOT)) };
+    unsafe { add(parent as *mut u8, gui as *mut u8, 0, 0) };
+    unsafe { set_position(gui as *mut u8, requested.as_ptr()) };
+
+    unsafe {
+        mem::write::<i32>(gui + BODY_STAGE, spec.stage);
+        mem::write::<i32>(gui + BODY_LAYER, 0);
+        mem::write::<i32>(gui + NODE_STATE, SHOWN);
+        mem::write::<u8>(gui + GUI_CLICKABLE, u8::from(spec.clickable));
+        mem::write::<u8>(gui + GUI_CHECKABLE, 0);
+        mem::write::<u8>(gui + GUI_TEXTABLE, 0);
+        mem::write::<u8>(gui + BODY_FOCUSABLE, u8::from(spec.focusable));
+
+        assign(gui + GUI_FONT, spec.font);
+        mem::write::<f32>(gui + GUI_FONT_SCALE, 1.0);
+        mem::write::<i32>(gui + GUI_ALIGN, 0);
+        mem::write::<f32>(gui + GUI_TEXT_SHIFT_X, 0.0);
+        mem::write::<f32>(gui + GUI_TEXT_SHIFT_Y, 0.0);
+
+        if let Some(background) = spec.background {
+            let set: SetBgFn = std::mem::transmute(SET_BACKGROUND);
+            set(gui as *mut u8, 0, background.as_ptr(), -1.0, 0, -1);
+            let sprites_begin = mem::pointer(gui + BODY_SPRITES);
+            if sprites_begin != 0 {
+                let sprite = mem::pointer(sprites_begin);
+                if sprite != 0 {
+                    mem::write::<f32>(sprite + SPRITE_SCALE_X, spec.sprite_scale);
+                    mem::write::<f32>(sprite + SPRITE_SCALE_Y, spec.sprite_scale);
+                }
+            }
+        }
+
+        let markers: MarkersFn = std::mem::transmute(BODY_UPDATE_HUD_MARKERS);
+        markers(gui as *mut u8, 1);
+    }
+
+    if find(spec.name) != gui {
+        log::error!(
+            "hf_extended_editor child: fresh element '{}' was built but not registered; hiding it",
+            String::from_utf8_lossy(&spec.name[..spec.name.len().saturating_sub(1)])
+        );
+        unsafe { mem::write::<i32>(gui + NODE_STATE, 0) };
+        return None;
+    }
+
+    let vtable = unsafe { mem::read::<usize>(gui) };
+    let load: CallFn = unsafe { std::mem::transmute(mem::pointer(vtable + GUI_LOAD_SLOT)) };
+    unsafe { load(gui as *mut u8) };
+    unsafe { layout_markup(gui, spec.markup) };
+
+    if mem::f32_or(gui + BODY_SCALE_X, 0.0) == 0.0 {
+        unsafe {
+            mem::write::<f32>(gui + BODY_SCALE_X, spec.scale);
+            mem::write::<f32>(gui + BODY_SCALE_Y, spec.scale);
+        }
+    }
+    Some(gui)
+}
+
 unsafe fn write_shell_flags(gui: usize, spec: &RootSpec<'_>) {
     unsafe {
         mem::write::<u64>(gui + BODY_META, GUI_META);
@@ -732,6 +1018,187 @@ pub(crate) fn sprite_summary(gui: usize) -> String {
     )
 }
 
+/// Measured rich-label text width of a live element after `layout_markup`.
+pub(crate) fn text_width(gui: usize) -> f32 {
+    mem::i32_or(gui + GUI_TEXT_WIDTH, 0) as f32
+}
+
+/// Measured rich-label text height of a live element after `layout_markup`.
+pub(crate) fn text_height(gui: usize) -> f32 {
+    mem::i32_or(gui + GUI_TEXT_HEIGHT, 0) as f32
+}
+
+/// Calls `Body_UpdateHudMarkers(gui, initialise)` directly. Pass `1` after creating or re-staging
+/// a GUI element outside the normal builder flow so the per-frame marker/focus rebuild includes
+/// it (in particular `GL_GLOSSARY` children created by `Gui_LayoutText`).
+pub(crate) fn update_hud_markers(gui: usize, initialise: u8) {
+    if gui == 0 || !mem::readable(gui, 8) {
+        return;
+    }
+    let markers: MarkersFn = unsafe { std::mem::transmute(BODY_UPDATE_HUD_MARKERS) };
+    // SAFETY: gui is a live Body on the game thread.
+    unsafe { markers(gui as *mut u8, initialise) };
+}
+
+pub(crate) const GLOSSARY_NAME: &[u8] = b"GL_GLOSSARY\0";
+
+/// Kills every live `GL_GLOSSARY` child of `gui` before its rich label is laid out again.
+pub(crate) fn clear_glossary_children(gui: usize) {
+    if gui == 0 || !mem::readable(gui, 8) {
+        return;
+    }
+    for child in children(gui) {
+        if !name_is(child, GLOSSARY_NAME) || state(child).unwrap_or(0) == 0 {
+            continue;
+        }
+        let vtable = mem::pointer(child);
+        let kill_address = if vtable == 0 {
+            0
+        } else {
+            mem::pointer(vtable + 0x48)
+        };
+        if kill_address == 0 {
+            continue;
+        }
+        let kill: unsafe extern "C" fn(*mut u8) = unsafe { std::mem::transmute(kill_address) };
+        // SAFETY: child is a live attached GUI node on the game thread; vtable+0x48 is Body_Kill.
+        unsafe { kill(child as *mut u8) };
+    }
+}
+
+/// Raises every live `GL_GLOSSARY` child of a rich label just above the label's effective stage,
+/// makes it opaque and focusable/clickable, and runs the HUD marker pass for hover and click.
+pub(crate) fn raise_glossary_children(gui: usize) -> usize {
+    if gui == 0 || !mem::readable(gui, 8) {
+        return 0;
+    }
+    let parent_effective = effective_stage(gui);
+    let target = (parent_effective + 1).min(0x45);
+    let mut raised = 0;
+    for child in children(gui) {
+        if !name_is(child, GLOSSARY_NAME) || state(child).unwrap_or(0) == 0 {
+            continue;
+        }
+        let raw_stage = mem::i32_or(child + BODY_STAGE, 0);
+        let child_effective = effective_stage(child);
+        let inherited = child_effective - raw_stage;
+        let new_raw_stage = target - inherited;
+        // SAFETY: child is a live GUI node attached to the rich label on the game thread.
+        unsafe {
+            mem::write::<i32>(child + BODY_STAGE, new_raw_stage);
+            mem::write::<f32>(child + BODY_OPACITY, 1.0);
+            mem::write::<f32>(child + BODY_COMPUTED_OPACITY, 1.0);
+            let meta = mem::u64_or(child + BODY_META, 0);
+            mem::write::<u64>(child + BODY_META, meta | 0x5);
+            mem::write::<u8>(child + BODY_FOCUSABLE, 1);
+            mem::write::<u8>(child + GUI_CLICKABLE, 1);
+        }
+        show(child);
+        update_hud_markers(child, 1);
+        raised += 1;
+    }
+    raised
+}
+
+/// Re-lays a rich label after killing its previous `GL_GLOSSARY` children, then raises the new
+/// links. Use for every rich label that can be re-laid out while the editor is running.
+///
+/// # Safety
+///
+/// `element` must be a live `Gui` on the game thread.
+pub(crate) unsafe fn relayout_markup_with_glossary(element: usize, markup: &[u8]) {
+    clear_glossary_children(element);
+    // SAFETY: the caller passes a live element.
+    unsafe { layout_markup(element, markup) };
+    raise_glossary_children(element);
+}
+
+/// Shows or hides a label together with its direct `GL_GLOSSARY` children so collapsed panels
+/// do not leave a stale link or tooltip behind.
+pub(crate) fn set_visible_with_glossary(gui: usize, visible: bool) {
+    if gui == 0 || !mem::readable(gui, 8) {
+        return;
+    }
+    if visible {
+        show(gui);
+    } else {
+        hide(gui);
+    }
+    for child in children(gui) {
+        if !name_is(child, GLOSSARY_NAME) {
+            continue;
+        }
+        if visible {
+            show(child);
+        } else {
+            hide(child);
+        }
+    }
+}
+
+/// Sums the local positions of every Body ancestor above `parent` (its master chain). The
+/// `~0e` rich-label directive subtracts only the label's own local position from the unprojected
+/// text cursor, so a `GL_GLOSSARY` child of a label nested under a moved panel lands offset by
+/// the ancestors' positions.
+pub(crate) fn ancestor_offset(parent: usize) -> (f32, f32) {
+    let mut x = 0.0_f32;
+    let mut y = 0.0_f32;
+    if parent == 0 || !mem::readable(parent + BODY_MASTER_TARGET, 8) {
+        return (x, y);
+    }
+    let mut node = mem::pointer(parent + BODY_MASTER_TARGET);
+    for _ in 0..16 {
+        if node == 0 || !mem::readable(node, 0x130) {
+            break;
+        }
+        // SAFETY: just proved readable for the fixed Body prefix.
+        let code = unsafe { mem::read::<u8>(node + BODY_CODE) };
+        if code & 0xf != 0xf {
+            break;
+        }
+        x += mem::f32_or(node + BODY_POSITION_X, 0.0);
+        y += mem::f32_or(node + BODY_POSITION_Y, 0.0);
+        node = mem::pointer(node + BODY_MASTER_TARGET);
+    }
+    (x, y)
+}
+
+static GLOSSARY_FIX_LOG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Rewrites the `~0e` equation result in place for a `GL_GLOSSARY` child: removes the ancestor
+/// offset that `Text_ProcessTildeDirectives` leaves in the child's local position.
+pub(crate) unsafe fn correct_glossary_position(
+    child: usize,
+    parent: usize,
+    x: *mut f32,
+    y: *mut f32,
+) {
+    if child == 0 || parent == 0 || x.is_null() || y.is_null() {
+        return;
+    }
+    if !mem::readable(child, 0xe08)
+        || mem::u8_or(child + GUI_GLOSSARY_LINK, 0) == 0
+        || !name_is(child, b"GL_GLOSSARY\0")
+    {
+        return;
+    }
+    let (ax, ay) = ancestor_offset(parent);
+    if ax == 0.0 && ay == 0.0 {
+        return;
+    }
+    // SAFETY: x and y point at the two floats staged by the call-site prelude on the game thread.
+    unsafe {
+        *x -= ax;
+        *y -= ay;
+    }
+    let seen = GLOSSARY_FIX_LOG.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if seen < 8 {
+        log::info!(
+            "hf_extended_editor: GL_GLOSSARY child {child:#x} position corrected by ({ax:.1},{ay:.1})"
+        );
+    }
+}
+
 /// Rich-label report: byte length, measured size, glyph count and animation-vector handles.
 pub(crate) fn label_summary(gui: usize) -> String {
     let length = mem::u64_or(gui + GUI_RICH_LABEL_LENGTH, 0);
@@ -769,6 +1236,28 @@ mod tests {
         assert_eq!(BODY_STAGE, 0x8d8);
         assert_eq!(BODY_STATE_OFFSET, 0x48);
         assert_eq!(SPRITE_SCALE_X, 0x68);
+    }
+
+    #[test]
+    fn ancestor_offset_sums_body_masters_above_the_parent() {
+        let mut parent = vec![0u8; 0x140];
+        let mut panel = vec![0u8; 0x140];
+        let mut root = vec![0u8; 0x140];
+        let parent_base = parent.as_mut_ptr() as usize;
+        let panel_base = panel.as_mut_ptr() as usize;
+        let root_base = root.as_mut_ptr() as usize;
+        unsafe {
+            mem::write::<u8>(panel_base + BODY_CODE, 0xf);
+            mem::write::<f32>(panel_base + BODY_POSITION_X, -690.0);
+            mem::write::<f32>(panel_base + BODY_POSITION_Y, 97.5);
+            mem::write::<usize>(panel_base + BODY_MASTER_TARGET, root_base);
+            mem::write::<u8>(root_base + BODY_CODE, 0xf);
+            mem::write::<f32>(root_base + BODY_POSITION_X, 3.0);
+            mem::write::<f32>(root_base + BODY_POSITION_Y, -4.0);
+            mem::write::<usize>(parent_base + BODY_MASTER_TARGET, panel_base);
+        }
+        let offset = ancestor_offset(parent_base);
+        assert_eq!(offset, (-687.0, 93.5));
     }
 
     const BODY_STATE_OFFSET: usize = NODE_STATE;

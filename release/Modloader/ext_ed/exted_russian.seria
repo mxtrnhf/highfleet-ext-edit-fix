@@ -1,0 +1,324 @@
+#TITLE	РУКОВОДСТВО РАСШИРЕННОГО РЕДАКТОРА
+#MAIN_TOOLS	{glossary=ОСНОВНЫЕ ИНСТРУМЕНТЫ,GLOSS_MAIN_TOOLS}
+#CREATE	СОЗДАТЬ
+#EDIT	ИЗМЕНИТЬ
+#SAVE_LOAD	СОХР./ЗАГР.
+#GLOSS_MAIN_TOOLS	Основные инструменты: создать новую деталь, изменить выбранный объект или сохранить и загрузить чертежи.
+#PAGE_1	{font=flash_large}{align=2}{color=4294967295}РУКОВОДСТВО@12{font=dinpro_16_med}{align=0}{max=820}Русский текст из exted_russian.seria.@10Ссылка: {glossary=глоссарий,GLOSS_MAIN_TOOLS}
+#PAGE_2	{font=dinpro_16_med}{align=0}{max=820}Вторая русская страница.
+#EXED_CREATE	СОЗДАТЬ
+#EXED_EXTEDITOR_EXIT	НАЗАД В МЕНЮ
+#BACK_TO_MENU	НАЗАД В МЕНЮ
+#EXED_IMAGE_ADJUST	НАСТРОЙКА
+#ADJUST	НАСТРОЙКА
+#EXED_IMAGE_AMBI	ФОН
+#AMBI	ФОН
+#EXED_IMAGE_ANGLE	УГОЛ
+#ANGLE	УГОЛ
+#EXED_IMAGE_ANISPEED	СКОР. АНИМ.
+#ANISPEED	СКОР. АНИМ.
+#EXED_IMAGE_BACKGROUND	НАЗАД
+#BACK	НАЗАД
+#EXED_IMAGE_MASK	ЗАДАТЬ МАСКУ
+#SET_MASK	ЗАДАТЬ МАСКУ
+#EXED_IMAGE_MASK_CLEAR	СБРОСИТЬ МАСКУ
+#CLEAR_MASK	СБРОСИТЬ МАСКУ
+#EXED_IMAGE_MASK_MESH	МАСКА СЕТКИ
+#MESH_MASK	МАСКА СЕТКИ
+#EXED_IMAGE_MIDGROUND	СРЕД.
+#MID	СРЕД.
+#EXED_IMAGE_OPACITY	ПРОЗРАЧН.
+#OPACITY	ПРОЗРАЧН.
+#EXED_IMAGE_PANEL	ИЗОБРАЖЕНИЕ
+#EDIT_IMAGE	ИЗОБРАЖЕНИЕ
+#EXED_IMAGE_RENDERMESH	СЕТКА
+#MESH	СЕТКА
+#EXED_IMAGE_SCALEX	МАСШТАБ X
+#SCALE_X	МАСШТАБ X
+#EXED_IMAGE_SCALEY	МАСШТАБ Y
+#SCALE_Y	МАСШТАБ Y
+#EXED_IMAGE_SHIFTX	СДВИГ X
+#SHIFT_X	СДВИГ X
+#EXED_IMAGE_SHIFTY	СДВИГ Y
+#SHIFT_Y	СДВИГ Y
+#EXED_IMAGE_STAGE	СЛОЙ
+#STAGE	СЛОЙ
+#EXED_IMAGE_TILE	ПЛИТКА
+#TILE	ПЛИТКА
+#EXED_IMAGE_Z	Z
+#Z	Z
+#EXED_LIBRARY_PANEL	БИБЛИОТЕКА
+#LIBRARY	БИБЛИОТЕКА
+#EXED_MAIN_PANEL	ОСНОВНЫЕ ИНСТРУМЕНТЫ
+#EXED_MESH_BOX	СОЗДАТЬ КОРОБКУ
+#CREATE_BOX	СОЗДАТЬ КОРОБКУ
+#EXED_MESH_BOX_HEIGHT	ВЫСОТА
+#HEIGHT	ВЫСОТА
+#EXED_MESH_BOX_WIDTH	ШИРИНА
+#WIDTH	ШИРИНА
+#EXED_MESH_CIRCLE	СОЗДАТЬ КРУГ
+#CREATE_CIRCLE	СОЗДАТЬ КРУГ
+#EXED_MESH_CIRCLE_POINTS	ТОЧКИ
+#POINTS	ТОЧКИ
+#EXED_MESH_CIRCLE_RADIUS	РАДИУС
+#RADIUS	РАДИУС
+#EXED_MESH_MODUL	СОЗДАТЬ МОДУЛЬ
+#CREATE_MODUL	СОЗДАТЬ МОДУЛЬ
+#EXED_MESH_MODUL_HEIGHT	ВЫСОТА
+#EXED_MESH_MODUL_WIDTH	ШИРИНА
+#EXED_MESH_PANEL	ИЗМЕНИТЬ ГЕОМЕТРИЮ
+#EDIT_GEOMETRY	ИЗМЕНИТЬ ГЕОМЕТРИЮ
+#EXED_OBJECT	ИЗМЕНИТЬ
+#EXED_OBJECT_PANEL	ИЗМЕНИТЬ ОБЪЕКТ
+#EDIT_OBJECT	ИЗМЕНИТЬ ОБЪЕКТ
+#EXED_OBJ_IMAGE	ИЗОБРАЖЕНИЕ
+#IMAGE	ИЗОБРАЖЕНИЕ
+#EXED_OBJ_MESH	ГЕОМЕТРИЯ
+#GEOMETRY	ГЕОМЕТРИЯ
+#EXED_OBJ_PROP	СВОЙСТВА
+#PROPERTIES	СВОЙСТВА
+#EXED_OBJ_SLOTS	СОЕДИНЕНИЯ
+#COUPLINGS	СОЕДИНЕНИЯ
+#EXED_OBJ_SUB	ДОП.
+#SUB	ДОП.
+#EXED_PROP_AMMOBOX	БОЕУКЛАДКА
+#AMMOBOX	БОЕУКЛАДКА
+#EXED_PROP_AMMOBOX_NEED	НУЖНО
+#NEED	НУЖНО
+#EXED_PROP_AMMOBOX_PRI	ПРИОР.
+#PRI	ПРИОР.
+#EXED_PROP_ARMOR	{glossary=БРОНЯ,GLOSS_MAIN_TOOLS}
+#ARMOR	БРОНЯ
+#EXED_PROP_AT	ПРИ
+#AT	ПРИ
+#EXED_PROP_BRIGHTNESS	ЯРКОСТЬ
+#BRIGHTNESS	ЯРКОСТЬ
+#EXED_PROP_BURN_GEN	НАГРЕВ
+#HEAT	НАГРЕВ
+#EXED_PROP_BURN_HP	ОЖОГ HP
+#BURN_HP	ОЖОГ HP
+#EXED_PROP_BURN_TEMP	ВОЗГОРАНИЕ
+#IGNITE	ВОЗГОРАНИЕ
+#EXED_PROP_CANNON_01	ОРУДИЕ #1
+#CANNON_1	ОРУДИЕ #1
+#EXED_PROP_CANNON_02	ОРУДИЕ #2
+#CANNON_2	ОРУДИЕ #2
+#EXED_PROP_COUNT	КОЛИЧЕСТВО
+#COUNT	КОЛИЧЕСТВО
+#EXED_PROP_DENSITY	ПЛОТНОСТЬ
+#DENSITY	ПЛОТНОСТЬ
+#EXED_PROP_DESC	ОПИС.
+#DESC	ОПИС.
+#EXED_PROP_ELOGIC	ЛОГ. РЕД.
+#ED_LOGIC	ЛОГ. РЕД.
+#EXED_PROP_EVAC	СПАС
+#EVAC	СПАС
+#EXED_PROP_EXPLOSIVE	ВЗРЫВЧАТКА
+#EXPLOSIVE	ВЗРЫВЧАТКА
+#EXED_PROP_EXPLOSIVE_R	РАДИУС
+#EXED_PROP_FLOOR	ПАЛУБА
+#FLOOR	ПАЛУБА
+#EXED_PROP_FLOOR_AUX	ВСПОМ.
+#AUX	ВСПОМ.
+#EXED_PROP_FLOOR_EXTRA	ДОП.
+#EXT	ДОП.
+#EXED_PROP_FLOOR_ON	ВКЛ
+#ON	ВКЛ
+#EXED_PROP_FLOOR_SUP	ПОДД.
+#SUP	ПОДД.
+#EXED_PROP_FUEL	ТОПЛИВО
+#FUEL	ТОПЛИВО
+#EXED_PROP_FUEL_NEED	НУЖНО
+#EXED_PROP_GLOGIC	ИГР. ЛОГИКА
+#GAME_LOGIC	ИГР. ЛОГИКА
+#EXED_PROP_GLOGIC_ON	ВКЛ
+#EXED_PROP_HP	ПРОЧНОСТЬ
+#HEALTH	ПРОЧНОСТЬ
+#EXED_PROP_HP_LOCK	БЛОК.
+#LOCK	БЛОК.
+#EXED_PROP_ICON	ИКОНКА
+#ICON	ИКОНКА
+#EXED_PROP_LEFTTHRUST	Л. ТЯГА
+#L_THRUST	Л. ТЯГА
+#EXED_PROP_LEG	ШАССИ
+#LEG	ШАССИ
+#EXED_PROP_LEGFORCE	СИЛА ШАС
+#LEGFORCE	СИЛА ШАС
+#EXED_PROP_MISSILE	РАКЕТА
+#MISSILE	РАКЕТА
+#EXED_PROP_NAME	ИМЯ
+#NAME	ИМЯ
+#EXED_PROP_OID	ID
+#ID	ID
+#EXED_PROP_PANEL	ИЗМЕНИТЬ СВОЙСТВА
+#EDIT_PROPERTIES	ИЗМЕНИТЬ СВОЙСТВА
+#EXED_PROP_POWER	ПИТАНИЕ
+#POWER	ПИТАНИЕ
+#EXED_PROP_POWER_NEED	НУЖНО
+#EXED_PROP_POWER_PRIORITY	ПРИОР.
+#EXED_PROP_PRICE	СТОИМОСТЬ
+#PRICE	СТОИМОСТЬ
+#EXED_PROP_RESOURCE	РЕСУРС
+#RESOURCE	РЕСУРС
+#EXED_PROP_RIGHTTHRUST	ПР. ТЯГА
+#R_THRUST	ПР. ТЯГА
+#EXED_PROP_ROTAT	УГОЛ ПОВ.
+#ROT_ANGLE	УГОЛ ПОВ.
+#EXED_PROP_ROTATION	ВРАЩЕНИЕ
+#ROTATION	ВРАЩЕНИЕ
+#EXED_PROP_SCALE_X	МАСШТАБ X
+#EXED_PROP_SCALE_Y	МАСШТАБ Y
+#EXED_PROP_SHIPNAME	ИМЯ КОРАБЛЯ
+#SHIPNAME	ИМЯ КОРАБЛЯ
+#EXED_PROP_STAGE	СЛОЙ
+#EXED_PROP_THRUST	ТЯГА
+#THRUST	ТЯГА
+#EXED_PROP_TILEGROUP	ТИП ПЛИТКИ
+#TILE_TYPE	ТИП ПЛИТКИ
+#EXED_PROP_TILESCRIPT	СКРИПТ
+#SCRIPT	СКРИПТ
+#EXED_PROP_WEAPON_AMMO	БОЕКОМПЛЕКТ
+#AMMO	БОЕКОМПЛЕКТ
+#EXED_PROP_WEAPON_LOAD	ЗАГРУЗКА
+#LOAD	ЗАГРУЗКА
+#EXED_PROP_WEAPON_RATE	ТЕМП
+#RATE	ТЕМП
+#EXED_PROP_WEAPON_RELOAD	ВРЕМЯ
+#TIME	ВРЕМЯ
+#EXED_PROP_WEAPON_TYPE	ТИП
+#TYPE	ТИП
+#EXED_PROP_Z	Z
+#EXED_SAVELOAD	СОХР./ЗАГР.
+#EXED_SAVELOAD_LOAD	ЗАГРУЗКА
+#EXED_SAVELOAD_NAME	ФАЙЛ
+#FILENAME	ФАЙЛ
+#EXED_SAVELOAD_PANEL	ОБЪЕКТЫ СОХР./ЗАГР.
+#SAVE_LOAD_OBJECTS	ОБЪЕКТЫ СОХР./ЗАГР.
+#EXED_SAVELOAD_SAVE	СОХРАНИТЬ
+#SAVE	СОХРАНИТЬ
+#EXED_SLOTS_BUILDING	ТИП ЗДАНИЯ
+#BUILDING_TYPE	ТИП ЗДАНИЯ
+#EXED_SLOTS_FERMA	ТИП ФЕРМЫ
+#FERMA_TYPE	ТИП ФЕРМЫ
+#EXED_SLOTS_MODUL	ТИП МОДУЛЯ
+#MODUL_TYPE	ТИП МОДУЛЯ
+#EXED_SLOTS_MODUL_HEIGHT	ВЫСОТА
+#EXED_SLOTS_MODUL_WIDTH	ШИРИНА
+#EXED_SLOTS_PANEL	ИЗМЕНИТЬ СОЕДИНЕНИЯ
+#EDIT_COUPLINGS	ИЗМЕНИТЬ СОЕДИНЕНИЯ
+#EXED_SLOTS_ROTATION	ТИП ВРАЩЕНИЯ
+#ROTATION_TYPE	ТИП ВРАЩЕНИЯ
+#EXED_SLOTS_ROTOR	ТИП РОТОРА
+#ROTOR_TYPE	ТИП РОТОРА
+#EXED_SLOTS_TYPE_M	M
+#M	M
+#EXED_SLOTS_TYPE_S	S
+#S	S
+#EXED_SUB_ADD	ДОБАВИТЬ
+#ADD	ДОБАВИТЬ
+#EXED_SUB_PANEL	ИЗМЕНИТЬ ДОП.
+#EDIT_SUB	ИЗМЕНИТЬ ДОП.
+#EXED_UNIT_BLOCKS	 блок.
+#BLOCKS	 блок.
+#EXED_UNIT_PX	 пкс
+#PX	 пкс
+#EXED_UNIT_POINTS	 точек
+#EXED_UNIT_KG_M3	 кг/м3
+#KG_M3	 кг/м3
+#EXED_IMAGE_MASK_MESH_ON	МАСКА СЕТКИ ВКЛ
+#MESH_MASK_ON	МАСКА СЕТКИ ВКЛ
+#EXED_IMAGE_MASK_MESH_OFF	МАСКА СЕТКИ ВЫКЛ
+#MESH_MASK_OFF	МАСКА СЕТКИ ВЫКЛ
+#EXED_IMAGE_RENDERMESH_UNSET	НЕТ
+#UNSET	НЕТ
+#EXED_IMAGE_RENDERMESH_ON	СЕТКА ВКЛ
+#MESH_ON	СЕТКА ВКЛ
+#EXED_IMAGE_RENDERMESH_OFF	СЕТКА ВЫКЛ
+#MESH_OFF	СЕТКА ВЫКЛ
+#EXED_COMBAT_VALUE	БОЕВАЯ ЦЕННОСТЬ
+#COMBAT_VALUE	БОЕВАЯ ЦЕННОСТЬ
+#EXED_DOCK_A	ДОК A
+#DOCK_A	ДОК A
+#EXED_DOCK_B	ДОК B
+#DOCK_B	ДОК B
+#EXED_DOCK_C	ДОК C
+#DOCK_C	ДОК C
+#PART_MENUS	МЕНЮ ДЕТАЛЕЙ
+#EXED_LIB_TAB_MENUS	МЕНЮ ДЕТАЛЕЙ
+#NEW_PARTS	НОВЫЕ ДЕТАЛИ
+#EXED_LIB_TAB_NEW	НОВЫЕ ДЕТАЛИ
+#OTHER_PARTS	ПРОЧИЕ ДЕТАЛИ
+#EXED_LIB_TAB_OTHER	ПРОЧИЕ ДЕТАЛИ
+#ALL_PARTS	ВСЕ ДЕТАЛИ
+#EXED_LIB_TAB_ALL	ВСЕ ДЕТАЛИ
+#HULL	КОРПУС
+#EXED_LIB_CAT_HULL	КОРПУС
+#EXED_LIB_CAT_ARMOR	БРОНЯ
+#EXED_LIB_CAT_FUEL	ТОПЛИВО
+#EXED_LIB_CAT_AMMO	БОЕКОМПЛЕКТ
+#EXED_LIB_CAT_LEG	ШАССИ
+#ENGINES	ДВИГАТЕЛИ
+#EXED_LIB_CAT_ENGINES	ДВИГАТЕЛИ
+#GUNS	АРТИЛЛЕРИЯ
+#EXED_LIB_CAT_GUNS	АРТИЛЛЕРИЯ
+#SENSORS	СЕНСОРЫ
+#EXED_LIB_CAT_SENSORS	СЕНСОРЫ
+#EXPENDABLES	ВООРУЖЕНИЕ
+#EXED_LIB_CAT_EXPENDABLES	ВООРУЖЕНИЕ
+#CRAFTS	АВИАЦИЯ
+#EXED_LIB_CAT_CRAFTS	АВИАЦИЯ
+#DEFENCE	ЗАЩИТА
+#EXED_LIB_CAT_DEFENCE	ЗАЩИТА
+#GENERATORS	ГЕНЕРАТОРЫ
+#EXED_LIB_CAT_GENERATORS	ГЕНЕРАТОРЫ
+#QUARTERS	КАЮТЫ
+#EXED_LIB_CAT_QUARTERS	КАЮТЫ
+#EMERGENCY	АВАРИЙНЫЕ
+#EXED_LIB_CAT_EMERGENCY	АВАРИЙНЫЕ
+#SEARCH	ПОИСК
+#EXED_LIB_SEARCH_LABEL	ПОИСК
+#SEARCH_CLEAR	X
+#EXED_LIB_SEARCH_CLEAR	X
+#PROP_SECTION_COLLISION	1. СТОЛКНОВЕНИЯ И ТЕГИ МОДУЛЕЙ
+#EXED_PROP_SECTION_1	1. СТОЛКНОВЕНИЯ И ТЕГИ МОДУЛЕЙ
+#PROP_SECTION_IDENTITY	2. ИДЕНТИФИКАЦИЯ
+#EXED_PROP_SECTION_2	2. ИДЕНТИФИКАЦИЯ
+#PROP_SECTION_OL_STATS	3A. {glossary=OL.SERIA,GLOSS_OL_SERIA} - ОБЩИЕ ХАРАКТЕРИСТИКИ ДЕТАЛИ
+#EXED_PROP_SECTION_3	3A. {glossary=OL.SERIA,GLOSS_OL_SERIA} - ОБЩИЕ ХАРАКТЕРИСТИКИ ДЕТАЛИ
+#PROP_SECTION_BODY_PHYSICS	3B. {glossary=PARTS.SERIA,GLOSS_PARTS_SERIA} - ФИЗИКА ТЕЛА
+#EXED_PROP_SECTION_4	3B. {glossary=PARTS.SERIA,GLOSS_PARTS_SERIA} - ФИЗИКА ТЕЛА
+#PROP_SECTION_LOGIC	4. ЛОГИКА, ТРАНСФОРМАЦИЯ И РАЗМЕЩЕНИЕ
+#EXED_PROP_SECTION_5	4. ЛОГИКА, ТРАНСФОРМАЦИЯ И РАЗМЕЩЕНИЕ
+#RESOURCES	РЕСУРСЫ
+#EXED_PROP_RESOURCES	РЕСУРСЫ
+#EDITOR_LOGIC_LIST	СПИСОК ЛОГИКИ РЕДАКТОРА
+#EXED_PROP_EDITOR_LOGIC_LIST	СПИСОК ЛОГИКИ РЕДАКТОРА
+#POWER_NEED	НУЖНА МОЩН.
+#POWER_PRI	ПРИОР. МОЩН.
+#AMMO_BOX	БОЕУКЛАДКА
+#AMMO_NEED	НУЖНО БК
+#AMMO_PRI	ПРИОР. БК
+#FUEL_NEED	НУЖНО ТОПЛ.
+#MANUAL_PREV	НАЗАД
+#EXED_MANUAL_PREV	НАЗАД
+#MANUAL_NEXT	ВПЕРЁД
+#EXED_MANUAL_NEXT	ВПЕРЁД
+#MANUAL_CLOSE	X
+#EXED_MANUAL_CLOSE	X
+#GLOSS_OL_SERIA	OL.seria: общие характеристики детали (цена, энергия, броня, тяга, оружие), хранятся один раз на ID детали.
+#GLOSS_PARTS_SERIA	parts.seria: тела деталей, их геометрия, физика, слоты и соединения.
+
+#UNIT_BLOCKS	 блок.
+#UNIT_PX	 пкс
+#UNIT_POINTS	 точек
+#UNIT_KG_M3	 кг/м3
+#LOAD_SHIP	ЗАГРУЗИТЬ КОРАБЛЬ
+#SAVE_SHIP	СОХРАНИТЬ КОРАБЛЬ
+#EXED_LOAD_SHIP	ЗАГРУЗИТЬ КОРАБЛЬ
+#EXED_SAVE_SHIP	СОХРАНИТЬ КОРАБЛЬ
+#CLEAR_SHIPS	ОЧИСТИТЬ ФЛОТ
+#NEW_PART	НОВАЯ ДЕТАЛЬ
+#NEW_SHIP	НОВЫЙ КОРАБЛЬ
+#EXED_CLEAR_SHIPS	ОЧИСТИТЬ ФЛОТ
+#EXED_NEW_PART	НОВАЯ ДЕТАЛЬ
+#EXED_NEW_SHIP	НОВЫЙ КОРАБЛЬ
