@@ -87,24 +87,36 @@ const ADD_DEL_H: f32 = 22.0;
 const TARGET_LABEL_Y: f32 = -214.0;
 const TARGET_LABEL_W: f32 = 460.0;
 const TARGET_LABEL_H: f32 = 20.0;
+/// Collapsible ADVANCED tools header below the TARGET line.
+const ADVANCED_HIT_NAME: &[u8] = b"EXED_IMAGE_ADV_HIT\0";
+const ADVANCED_HDR_NAME: &[u8] = b"EXED_IMAGE_ADV_HDR\0";
+const ADVANCED_HEADER_Y: f32 = -187.0;
+const ADVANCED_HEADER_W: f32 = 460.0;
+const ADVANCED_HEADER_H: f32 = 22.0;
+const ADVANCED_HEADER_LEFT_X: f32 = -226.0;
 const BUTTON_ROW_W: f32 = 108.0;
-const BUTTON_ROW_H: f32 = 25.0;
-const BUTTON_ROW1_Y: f32 = -188.0;
-const BUTTON_ROW2_Y: f32 = -158.0;
+const BUTTON_ROW_H: f32 = 24.0;
+const BUTTON_ROW1_Y: f32 = -160.0;
+const BUTTON_ROW2_Y: f32 = -132.0;
 const BUTTON_COLS: [f32; 4] = [-171.0, -57.0, 57.0, 171.0];
 const BUTTON_COLS3: [f32; 3] = [-114.0, 0.0, 114.0];
+/// First field row top when ADVANCED is collapsed / expanded; lower sections shift with it.
+const FIELDS_TOP_COLLAPSED: f32 = -168.0;
+const FIELDS_TOP_EXPANDED: f32 = -114.0;
 const FIELD_W: f32 = 96.0;
 const FIELD_H: f32 = 24.0;
 const FIELD_CAPTION_W: f32 = 92.0;
-const FIELD_ROWS_Y: [f32; 5] = [-130.0, -102.0, -74.0, -46.0, -18.0];
+const FIELD_ROW_TOP: f32 = 12.0;
+const FIELD_ROW_STEP: f32 = 28.0;
 const FIELD_COL_X: [f32; 2] = [-54.0, 152.0];
 const CAPTION_COL_X: [f32; 2] = [-154.0, 52.0];
-const ANIM_HEADER_Y: f32 = 12.0;
+/// Offsets below `fields_top` for the animation header, search row and footer.
+const ANIM_HEADER_OFFSET: f32 = 154.0;
 const ANIM_HEADER_X: f32 = -145.0;
 const ANIM_HEADER_W: f32 = 170.0;
 const MATCH_LABEL_X: f32 = 125.0;
 const MATCH_LABEL_W: f32 = 200.0;
-const SEARCH_Y: f32 = 38.0;
+const SEARCH_OFFSET: f32 = 180.0;
 const SEARCH_LABEL_X: f32 = -195.0;
 const SEARCH_LABEL_W: f32 = 70.0;
 const SEARCH_W: f32 = 352.0;
@@ -114,10 +126,11 @@ const SEARCH_CLEAR_X: f32 = 214.0;
 const SEARCH_CLEAR_W: f32 = 24.0;
 const ANIM_ROWS: usize = 13;
 const ANIM_ROW_W: f32 = 460.0;
-const ANIM_ROW_H: f32 = 23.0;
-const ANIM_FIRST_Y: f32 = 64.0;
-const ANIM_ROW_STEP: f32 = 25.0;
-const ANIM_FOOTER_Y: f32 = 390.0;
+const ANIM_ROW_H: f32 = 22.0;
+const ANIM_FIRST_CENTER_OFFSET: f32 = 206.0;
+const ANIM_ROW_STEP: f32 = 23.0;
+const ANIM_FOOTER_OFFSET: f32 = 508.0;
+const ANIM_FOOTER_X: f32 = 150.0;
 const ANIM_PAGE_BTN_W: f32 = 96.0;
 const ANIM_PAGE_BTN_H: f32 = 24.0;
 const ANIM_PAGE_LABEL_W: f32 = 180.0;
@@ -214,6 +227,13 @@ struct State {
     native_mask: usize,
     sprite_rows: Vec<Row>,
     anim_rows: Vec<Row>,
+    field_handles: Vec<usize>,
+    field_captions: Vec<usize>,
+    advanced_header_hit: usize,
+    advanced_header_label: usize,
+    advanced_open: bool,
+    anim_header: usize,
+    search_label: usize,
     add_button: usize,
     delete_button: usize,
     sprite_prev: usize,
@@ -539,6 +559,35 @@ fn handle_click_inner(element: usize, button: u32) -> bool {
         return false;
     };
     if state.panel == 0 || engine::state(state.panel) != Some(2) {
+        return false;
+    }
+    if element == state.advanced_header_hit {
+        if button == 1 {
+            state.advanced_open = !state.advanced_open;
+            apply_layout(state);
+            log::info!(
+                "hf_extended_editor: IMAGE ADVANCED -> {}",
+                if state.advanced_open {
+                    "expanded"
+                } else {
+                    "collapsed"
+                }
+            );
+        }
+        return true;
+    }
+    if !state.advanced_open
+        && [
+            state.background_button,
+            state.autotile_button,
+            state.adjust_button,
+            state.show_mesh_button,
+            state.edit_mask_button,
+            state.clear_mask_button,
+            state.mask_mesh_button,
+        ]
+        .contains(&element)
+    {
         return false;
     }
     let body = top_body();
@@ -1293,6 +1342,130 @@ fn make_button(
     gui
 }
 
+fn fields_anchor(state: &State) -> f32 {
+    if state.advanced_open {
+        FIELDS_TOP_EXPANDED
+    } else {
+        FIELDS_TOP_COLLAPSED
+    }
+}
+
+fn field_row_center(fields_top: f32, row: usize) -> f32 {
+    fields_top + FIELD_ROW_TOP + row as f32 * FIELD_ROW_STEP
+}
+
+fn update_advanced_header(state: &mut State) {
+    let label = state.advanced_header_label;
+    if label == 0 {
+        return;
+    }
+    let marker: &[u8] = if state.advanced_open {
+        b"[-] "
+    } else {
+        b"[+] "
+    };
+    let caption = cap("ADVANCED", "EXED_IMAGE_ADVANCED");
+    let mut text = marker.to_vec();
+    text.extend_from_slice(&caption);
+    write_label(
+        label,
+        0,
+        COLOR_ACTIVE,
+        ADVANCED_HEADER_W - 8.0,
+        FONT_14_NAME,
+        &text,
+    );
+    let width = engine::text_width(label).max(1.0);
+    engine::place(
+        label,
+        ADVANCED_HEADER_LEFT_X + width * 0.5,
+        ADVANCED_HEADER_Y,
+    );
+}
+
+/// Applies the collapsed/expanded ADVANCED state to the IMAGE tab and shifts the lower sections
+/// so the two tool rows never overlap the fields or animation picker while expanded.
+fn apply_layout(state: &mut State) {
+    let fields_top = fields_anchor(state);
+    if state.advanced_header_hit != 0 {
+        engine::set_visible_with_glossary(state.advanced_header_hit, true);
+        engine::place(state.advanced_header_hit, 0.0, ADVANCED_HEADER_Y);
+    }
+    update_advanced_header(state);
+
+    let buttons = [
+        (state.background_button, BUTTON_COLS[0], BUTTON_ROW1_Y),
+        (state.autotile_button, BUTTON_COLS[1], BUTTON_ROW1_Y),
+        (state.adjust_button, BUTTON_COLS[2], BUTTON_ROW1_Y),
+        (state.show_mesh_button, BUTTON_COLS[3], BUTTON_ROW1_Y),
+        (state.edit_mask_button, BUTTON_COLS3[0], BUTTON_ROW2_Y),
+        (state.clear_mask_button, BUTTON_COLS3[1], BUTTON_ROW2_Y),
+        (state.mask_mesh_button, BUTTON_COLS3[2], BUTTON_ROW2_Y),
+    ];
+    for (gui, x, y) in buttons {
+        if gui != 0 {
+            engine::set_visible_with_glossary(gui, state.advanced_open);
+            engine::place(gui, x, y);
+        }
+    }
+
+    for (index, spec) in FIELDS.iter().enumerate() {
+        let y = field_row_center(fields_top, spec.row);
+        let gui = state.field_handles.get(index).copied().unwrap_or(0);
+        if gui != 0 {
+            engine::place(gui, FIELD_COL_X[spec.col], y);
+        }
+        let caption = state.field_captions.get(index).copied().unwrap_or(0);
+        if caption != 0 {
+            engine::place(caption, CAPTION_COL_X[spec.col], y);
+        }
+    }
+
+    let anim_header_y = fields_top + ANIM_HEADER_OFFSET;
+    if state.anim_header != 0 {
+        engine::place(state.anim_header, ANIM_HEADER_X, anim_header_y);
+    }
+    if state.matches_label != 0 {
+        engine::place(state.matches_label, MATCH_LABEL_X, anim_header_y);
+    }
+    let search_y = fields_top + SEARCH_OFFSET;
+    if state.search_label != 0 {
+        engine::place(state.search_label, SEARCH_LABEL_X, search_y);
+    }
+    if state.search_field != 0 {
+        engine::place(state.search_field, SEARCH_FIELD_X, search_y);
+    }
+    if state.search_clear != 0 {
+        engine::place(state.search_clear, SEARCH_CLEAR_X, search_y);
+    }
+
+    let first_center = fields_top + ANIM_FIRST_CENTER_OFFSET;
+    for (index, row) in state.anim_rows.iter().enumerate() {
+        let y = first_center + index as f32 * ANIM_ROW_STEP;
+        if row.hitbox != 0 {
+            engine::place(row.hitbox, 0.0, y);
+        }
+        if row.label != 0 {
+            engine::place(row.label, 0.0, y);
+        }
+    }
+
+    let footer_y = fields_top + ANIM_FOOTER_OFFSET;
+    if state.anim_prev != 0 {
+        engine::place(state.anim_prev, -ANIM_FOOTER_X, footer_y);
+    }
+    if state.page_label != 0 {
+        engine::place(state.page_label, 0.0, footer_y);
+    }
+    if state.anim_next != 0 {
+        engine::place(state.anim_next, ANIM_FOOTER_X, footer_y);
+    }
+    log::info!(
+        "hf_extended_editor: IMAGE layout fields_top={fields_top:.0} advanced_open={} footer_y={footer_y:.0}",
+        state.advanced_open
+    );
+}
+
 fn restyle() {
     let panel = engine::find(PANEL_NAME);
     if panel == 0 {
@@ -1336,6 +1509,9 @@ fn restyle() {
 
     // Keep the native numeric fields (their per-frame sync and commit remain native) and move
     // them into the compact two-column property grid with rich-label captions.
+    let fields_top = FIELDS_TOP_COLLAPSED;
+    let mut field_handles = Vec::with_capacity(FIELDS.len());
+    let mut field_captions = Vec::with_capacity(FIELDS.len());
     for (index, spec) in FIELDS.iter().enumerate() {
         let gui = engine::find(spec.id);
         if gui == 0 {
@@ -1343,10 +1519,13 @@ fn restyle() {
                 "hf_extended_editor: IMAGE field {} missing",
                 String::from_utf8_lossy(spec.id)
             );
+            field_handles.push(0);
+            field_captions.push(0);
             continue;
         }
+        let y = field_row_center(fields_top, spec.row);
         engine::resize_gui(gui, FIELD_W, FIELD_H);
-        engine::place(gui, FIELD_COL_X[spec.col], FIELD_ROWS_Y[spec.row]);
+        engine::place(gui, FIELD_COL_X[spec.col], y);
         engine::assign_escadra_bytes(gui + engine::GUI_TEXT, b"");
         engine::assign_escadra_bytes(gui + engine::GUI_NOTE, b"");
         let caption_name = format!("EXED_IMAGE_CAP_{index}\0");
@@ -1355,7 +1534,7 @@ fn restyle() {
             caption_name.as_bytes(),
             FIELD_CAPTION_W,
             FIELD_H,
-            (CAPTION_COL_X[spec.col], FIELD_ROWS_Y[spec.row]),
+            (CAPTION_COL_X[spec.col], y),
         );
         if caption != 0 {
             let text = locale::localized_caption(spec.english, Some(spec.legacy));
@@ -1368,6 +1547,8 @@ fn restyle() {
                 &text,
             );
         }
+        field_handles.push(gui);
+        field_captions.push(caption);
     }
 
     let sprite_header_caption = cap("SPRITES", "EXED_IMAGE_SECTION_SPRITES");
@@ -1452,6 +1633,21 @@ fn restyle() {
         (0.0, TARGET_LABEL_Y),
     );
 
+    let advanced_header_hit = build_hitbox(
+        panel,
+        ADVANCED_HIT_NAME,
+        ADVANCED_HEADER_W,
+        ADVANCED_HEADER_H,
+        (0.0, ADVANCED_HEADER_Y),
+    );
+    let advanced_header_label = build_label(
+        panel,
+        ADVANCED_HDR_NAME,
+        ADVANCED_HEADER_W,
+        ADVANCED_HEADER_H,
+        (0.0, ADVANCED_HEADER_Y),
+    );
+
     let background_button = make_button(
         panel,
         b"EXED_IMAGE_BG_BTN\0",
@@ -1510,12 +1706,13 @@ fn restyle() {
     );
 
     let anim_header_caption = cap("ANIMATIONS", "EXED_IMAGE_SECTION_ANIMATIONS");
+    let anim_header_y = fields_top + ANIM_HEADER_OFFSET;
     let anim_header = build_label(
         panel,
         b"EXED_IMAGE_ANIM_HDR\0",
         ANIM_HEADER_W,
         18.0,
-        (ANIM_HEADER_X, ANIM_HEADER_Y),
+        (ANIM_HEADER_X, anim_header_y),
     );
     write_label(
         anim_header,
@@ -1530,15 +1727,16 @@ fn restyle() {
         b"EXED_IMAGE_MATCHES\0",
         MATCH_LABEL_W,
         18.0,
-        (MATCH_LABEL_X, ANIM_HEADER_Y),
+        (MATCH_LABEL_X, anim_header_y),
     );
+    let search_y = fields_top + SEARCH_OFFSET;
     let search_label_caption = locale::localized_caption("SEARCH", Some("EXED_LIB_SEARCH_LABEL"));
     let search_label = build_label(
         panel,
         b"EXED_IMAGE_SEARCH_LABEL\0",
         SEARCH_LABEL_W,
         SEARCH_H,
-        (SEARCH_LABEL_X, SEARCH_Y),
+        (SEARCH_LABEL_X, search_y),
     );
     if search_label != 0 {
         write_label(
@@ -1550,21 +1748,22 @@ fn restyle() {
             &search_label_caption,
         );
     }
-    let search_field = build_search_field(panel, (SEARCH_FIELD_X, SEARCH_Y), SEARCH_W, SEARCH_H);
+    let search_field = build_search_field(panel, (SEARCH_FIELD_X, search_y), SEARCH_W, SEARCH_H);
     let search_clear = make_button(
         panel,
         b"EXED_IMAGE_SEARCH_CLEAR\0",
         SEARCH_CLEAR_W,
         SEARCH_H,
-        (SEARCH_CLEAR_X, SEARCH_Y),
+        (SEARCH_CLEAR_X, search_y),
         &locale::localized_caption_keyed("X", "SEARCH_CLEAR", Some("EXED_LIB_SEARCH_CLEAR")),
     );
 
     let mut anim_rows = Vec::with_capacity(ANIM_ROWS);
+    let first_anim_y = fields_top + ANIM_FIRST_CENTER_OFFSET;
     for index in 0..ANIM_ROWS {
         let hit_name = format!("EXED_IMAGE_AROW_{index}\0");
         let label_name = format!("EXED_IMAGE_AROW_L_{index}\0");
-        let y = ANIM_FIRST_Y + index as f32 * ANIM_ROW_STEP;
+        let y = first_anim_y + index as f32 * ANIM_ROW_STEP;
         anim_rows.push(Row {
             hitbox: build_hitbox(panel, hit_name.as_bytes(), ANIM_ROW_W, ANIM_ROW_H, (0.0, y)),
             label: build_label(
@@ -1577,12 +1776,13 @@ fn restyle() {
         });
     }
 
+    let footer_y = fields_top + ANIM_FOOTER_OFFSET;
     let anim_prev = make_button(
         panel,
         b"EXED_IMAGE_APREV\0",
         ANIM_PAGE_BTN_W,
         ANIM_PAGE_BTN_H,
-        (-150.0, ANIM_FOOTER_Y),
+        (-ANIM_FOOTER_X, footer_y),
         &prev_caption,
     );
     let page_label = build_label(
@@ -1590,25 +1790,32 @@ fn restyle() {
         b"EXED_IMAGE_PAGE\0",
         ANIM_PAGE_LABEL_W,
         ANIM_PAGE_BTN_H,
-        (0.0, ANIM_FOOTER_Y),
+        (0.0, footer_y),
     );
     let anim_next = make_button(
         panel,
         b"EXED_IMAGE_ANEXT\0",
         ANIM_PAGE_BTN_W,
         ANIM_PAGE_BTN_H,
-        (150.0, ANIM_FOOTER_Y),
+        (ANIM_FOOTER_X, footer_y),
         &next_caption,
     );
 
     let anim_names = load_animation_names();
     let anim_filtered = (0..anim_names.len()).collect();
-    let state = State {
+    let mut state = State {
         panel,
         native_sprites,
         native_mask,
         sprite_rows,
         anim_rows,
+        field_handles,
+        field_captions,
+        advanced_header_hit,
+        advanced_header_label,
+        advanced_open: false,
+        anim_header,
+        search_label,
         add_button,
         delete_button,
         sprite_prev,
@@ -1642,6 +1849,7 @@ fn restyle() {
         toggle_snapshot: 0,
         toggle_snapshot_valid: false,
     };
+    apply_layout(&mut state);
     *STATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(state);
@@ -1742,5 +1950,31 @@ mod tests {
         assert_eq!(matched, vec![0]);
         assert_eq!(filter_names(&names, b""), vec![0, 1, 2]);
         assert!(filter_names(&names, b"none").is_empty());
+    }
+
+    #[test]
+    fn advanced_layout_fits_the_fixed_image_panel() {
+        const PANEL_HALF_H: f32 = 422.5;
+        let target_bottom = TARGET_LABEL_Y + TARGET_LABEL_H * 0.5;
+        let header_top = ADVANCED_HEADER_Y - ADVANCED_HEADER_H * 0.5;
+        let header_bottom = ADVANCED_HEADER_Y + ADVANCED_HEADER_H * 0.5;
+        let row1_top = BUTTON_ROW1_Y - BUTTON_ROW_H * 0.5;
+        let row1_bottom = BUTTON_ROW1_Y + BUTTON_ROW_H * 0.5;
+        let row2_top = BUTTON_ROW2_Y - BUTTON_ROW_H * 0.5;
+        let row2_bottom = BUTTON_ROW2_Y + BUTTON_ROW_H * 0.5;
+        assert!(target_bottom <= header_top);
+        assert!(header_bottom <= row1_top);
+        assert!(row1_bottom <= row2_top);
+        assert!(row2_bottom <= FIELDS_TOP_EXPANDED);
+
+        assert!(FIELDS_TOP_COLLAPSED < FIELDS_TOP_EXPANDED);
+        let footer_top = FIELDS_TOP_EXPANDED + ANIM_FOOTER_OFFSET - ANIM_PAGE_BTN_H * 0.5;
+        let footer_bottom = FIELDS_TOP_EXPANDED + ANIM_FOOTER_OFFSET + ANIM_PAGE_BTN_H * 0.5;
+        let last_row_bottom = FIELDS_TOP_EXPANDED
+            + ANIM_FIRST_CENTER_OFFSET
+            + 12.0 * ANIM_ROW_STEP
+            + ANIM_ROW_H * 0.5;
+        assert!(last_row_bottom <= footer_top);
+        assert!(footer_bottom <= PANEL_HALF_H);
     }
 }

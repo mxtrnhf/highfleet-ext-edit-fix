@@ -1460,6 +1460,30 @@ omitted):
     ED_IMAGE_PIN/ED_IMAGE_SPRITES/ED_IMAGE_MASK, writes selected sprite +0x58/+0x5c and
     native SHIFT fields. Hidden ED_IMAGE_SPRITES/ED_IMAGE_MASK stay active off-panel so pin and
     native commit work.
+- Unit tests: `cargo test --locked`.
+- **IMAGE tab ADVANCED sub-menu (probe56, 2026-12-18):**
+  - Seven action buttons `EXED_IMAGE_BG_BTN`, `_TILE_BTN`, `_ADJ_BTN`, `_MESH_BTN` (row1) and
+    `_EMASK_BTN`, `_CMASK_BTN`, `_MMESH_BTN` (row2) are wrapped under a clickable header
+    `EXED_IMAGE_ADV_HIT` + label `EXED_IMAGE_ADV_HDR` at y=-187 (h=22, w=460) in `image_ui.rs`.
+    Header markup is `{font=dinpro_14_reg}{align=0}{max=452}{color=0xffffd54f}[+] ADVANCED` or
+    `[-] ADVANCED`, localized via `EXED_IMAGE_ADVANCED` (`ADVANCED` / `ДОПОЛНИТЕЛЬНО`), default
+    collapsed (`State.advanced_open=false`; reset on every editor entry). Clicking the hitbox
+    toggles `advanced_open` and calls `apply_layout`; all seven buttons are hidden with
+    `set_visible_with_glossary(false)` when collapsed and ignored in `handle_click_inner`.
+  - Fixed 500x845 panel layout after the top block (unchanged sprites header/5 rows/target):
+    header y=-187 (top -198, bottom -176), expanded button rows h=24 at y=-160 (top -172..-148)
+    and y=-132 (-144..-120) with columns 4/3 unchanged; `fields_top` moves between
+    `FIELDS_TOP_COLLAPSED=-168` and `FIELDS_TOP_EXPANDED=-114`. Relative to `fields_top`:
+    field row centers = `fields_top + 12 + row*28`, anim header center = +154, search row center
+    = +180, anim first row center = +206, anim row height=22, row step=23, footer center = +508
+    (`anim_prev/next` x=+-150, page label x=0). Expanded footer bottom = +406 (16.5 margin to
+    panel edge +422.5); collapsed +352. `apply_layout` repositions all custom elements +
+    native field handles + captions on every toggle; unit test
+    `advanced_layout_fits_the_fixed_image_panel` asserts ordering/gaps/fit.
+  - Manual pages: `#PAGE_1`/`#PAGE_2` in both release and test-install `exted_*.seria` now carry
+    English/Russian `IMAGE - ADVANCED` / `IMAGE - ADVANCED (MASK)` documentation of BACKGROUND,
+    AUTOTILE, ADJUST, SHOW MESH, EDIT MASK, CLEAR MASK, MASK MESH; `#EXED_IMAGE_ADVANCED` added to
+    both locale files, additions docs and `docs/localization_keys.tsv`.
 - **New src/image_ui.rs:** keeps native numeric ED_IMAGE_* fields (sync/commit native),
   relayouts them in a 2-column grid with rich captions, parks native lists offscreen/hidden,
   hides defunct/redundant native buttons, and builds custom sprite rows (5 + pager + ADD/DEL),

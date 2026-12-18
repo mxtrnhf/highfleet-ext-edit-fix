@@ -4,8 +4,8 @@
 #EDIT	EDIT
 #SAVE_LOAD	SAVE/LOAD
 #GLOSS_MAIN_TOOLS	Main tools: create a new part, edit the selected object, or save and load designs.
-#PAGE_1	{font=flash_large}{align=2}{color=4294967295}EXTENDED EDITOR MANUAL@12{font=dinpro_16_med}{align=0}{max=820}English locale text. The manual lives in exted_english.seria; switch the game language to Russian to load exted_russian.seria.@10Use {glossary=glossary links,GLOSS_MAIN_TOOLS} in rich-label strings.
-#PAGE_2	{font=dinpro_16_med}{align=0}{max=820}Second English page.
+#PAGE_1	{font=flash_large}{align=2}{color=4294967295}IMAGE - ADVANCED@12{font=dinpro_16_med}{align=0}{max=820}{color=4294967295}Use the ADVANCED header to show or hide these tools.@10BACKGROUND - marks the selected sprite as a background/HUD layer (m_type bit 0); affects layering, not appearance.@10AUTOTILE - marks the selected sprite as an autotiled layer (m_tile); uses neighbouring frames in the same tile group.@10ADJUST - marks a helper/overlay sprite (m_adjust): hidden from ship preview icons, faded on pick-up and restored for logic parts.@10SHOW MESH - previews the body's filled collision/physics mesh (meshRender) in its mesh colour.
+#PAGE_2	{font=dinpro_18_med}{align=2}{color=4294967295}IMAGE - ADVANCED (MASK)@12{font=dinpro_16_med}{align=0}{max=820}{color=4294967295}EDIT MASK - switches the fields and pin between the selected sprite and the body's single mask sprite; TARGET shows MASK.@10CLEAR MASK - deletes the body's mask sprite (does not turn off EDIT MASK or MASK MESH).@10MASK MESH - toggles the body's filled mesh as a cyan mask fallback (m_mask_mesh); a mask sprite takes precedence when present.
 #EXED_CREATE	CREATE
 #EXED_EXTEDITOR_EXIT	BACK TO MENU
 #BACK_TO_MENU	BACK TO MENU
@@ -339,3 +339,4 @@
 #EXED_NEW_SHIP	NEW SHIP
 #EXED_CLEAR_SHIPS_WARNING	Remove all placed ships and parts from the editor? This cannot be undone.
 #EXED_DISCLAIMER_WARNING	The Extended Editor is an experimental modding tool. It can corrupt saves, profiles and libraries. Use it at your own risk.
+#EXED_IMAGE_ADVANCED	ADVANCED
