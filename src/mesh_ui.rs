@@ -585,12 +585,13 @@ fn tick_inner() {
     let point_word = cap("POINT", "EXED_MESH_POINT");
     let mut point_text = point_word;
     point_text.extend_from_slice(b": ");
+    let max_index = count.saturating_sub(1);
     match (selected, count) {
-        (Some(index), total) => {
-            point_text.extend_from_slice(format!("{index} / {total}").as_bytes());
+        (Some(index), _) => {
+            point_text.extend_from_slice(format!("{index} / {max_index}").as_bytes());
         }
         (None, total) if total > 0 => {
-            point_text.extend_from_slice(format!("- / {total}").as_bytes());
+            point_text.extend_from_slice(format!("- / {max_index}").as_bytes());
         }
         _ => point_text.push(b'-'),
     }
