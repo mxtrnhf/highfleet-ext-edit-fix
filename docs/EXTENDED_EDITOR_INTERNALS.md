@@ -1600,3 +1600,105 @@ omitted):
 ## Probe72: ctrl+LMB single-pick in NEW/OTHER PARTS (2026-12-19)
 
 - library_ui.rs::full_stack_mode_for_tab: tabs 0 (PART MENUS), 1 (NEW PARTS), 2 (OTHER PARTS) use FULL_STACK_SINGLE (ctrl+LMB returns 1, identical to a normal single pick); only tab 3 (ALL PARTS, and search which switches to tab 3) uses FULL_STACK_TAKE (native full-stack count). Removed the probe38 probe40 clone-copy path (prototype count doubling / FULL_STACK_COPY / BODY_BLUEPRINT_FLAG), which left the library count unchanged and let place-back duplicate stacks without bound. Test ctrl_lmb_takes_full_stack_only_in_all_parts; 42 tests pass; probe72 DLL 802304 B SHA-256 E6E9B7D11E039C12EB16611052D0211FF90D6A8654037C014122EEF28AE143B3.
+
+
+## Skirmish / PVP modes and level editing research (2026-12-19, read-only; phase 4 not yet implemented)
+
+Dense notes: `hf_notes/docs/findings/strategy/skirmish-mode.md` (phases 1-2) and
+`hf_notes/docs/findings/engine/ship-design-migration.md` (phase 3). No code changed by this pass.
+
+- New 1.163 scripts in `Scene_UpdateLevelScript 0x1402ac970`, branch test addresses:
+  `SCR_PRESELECT_SKIRMISH 0x1402b1f08`, `SCR_PRESELECT_SKIRMISH_PVP 0x1402b2374`,
+  `SCR_EDITOR_SKIRMISH 0x1402b3764`, `SCR_CITY_GENERATED_SKIRMISH 0x1402bfdc0`,
+  `SCR_COMBAT_SKIRMISH 0x1402c3c78`, `SCR_COMBAT_SKIRMISH_PVP 0x1402c44c4`. State dispatch tables:
+  city-skirmish `0x1402c7844/0x1402c7874`, combat-skirmish `0x1402c78dc/0x1402c78f8`, PVP
+  `0x1402c7960/0x1402c797c` (dword offsets / byte indices). Title states 30/40/50
+  (`0x1402add50`/`0x1402adda9`/`0x1402addff`) enter skirmish.
+- `SetSkirmishFlagsFromLevelName 0x1402db350`: file-name check sets `0x147fc6f80` (skirmish
+  profile / `SavesSkirmish/`) for `EditorSkirmish.seria`, `CombatSkirmish.seria`,
+  `PreselectSkirmish.seria`, `City_generatedSkirmish.seria`; sets `0x147fc6f81` (PVP/hot-seat)
+  for `CombatSkirmishPVP.seria`, `PreselectSkirmishPVP.seria`. PVP levels leave `0x147fc6f80=0`.
+  `EditorSkirmish.seria` is loaded by `Scene_LoadMapSeria 0x140225136`, from Title state 40
+  (`Scene_LoadMapSeria(NULL)` when skirmish progress `profile+0x118 >= 0`) and from
+  `Scene_UpdateLevelScript` at `0x1402c0423`, `0x1402c1205`, `0x1402c1e11`, `0x1402c1e98`,
+  `0x1402c448e`.
+- `SCR_EDITOR_SKIRMISH` is **not** an editor mode and not level editing: it is the skirmish
+  shipworks screen. It picks the first non-evac ship of `PLAYER_ESCADRA`, calls
+  `0x1400beea0(ECX=0, DL=1, R8B=0)` (`inMenu=0, reset_view=1, constructor_mode=0`) = the
+  in-campaign `ED_SHPWRK_*` shipworks path on `Libraries/parts.seria`, spawns the ship
+  (`0x1402672c0`), `Profile_SetPlayerShip`, `0x1402410b0`, `Editor_StartTestGame 0x1400da8b0`
+  (fills editor state HistoryDesign/inventory/trade/cash), `Shipworks_BuildResultCards`.
+  If no ship: `Profile_DeleteAndSave(1,-1,flag2=0)` (campaign list - quirk) + `Gui_BuildQuitMenu(2)`.
+  Skirmish labels in `Shipworks_BuildShopScreen` (`SKIRMISH_BUY_SHIPS`,
+  `SKIRMISH_HIRE_CAPTAIN`); `ED_SHPWRK_BUY_SHIPS` click at `0x14013896c` calls
+  `Preselect_BuildShipCardScreen` with `SCR_EDITOR_SKIRMISH` (BACK not focusable, DONE ->
+  `0x1401bc6b0`); `ED_SHPWRK_HIRE_CAPTAIN` dialog increments `profile+0x5e0 totalCaptains`.
+  `City_EnterShipworks 0x140211220` in skirmish mode clears vectors and loads
+  `CombatSkirmish.seria` (`0x14021133a`); callers `ClickFunc 0x140139c32` (`ED_SHPWRK_EXIT`),
+  `0x14013e09b` (`EDITOR_EXIT_YES`), `Editor_HandleEscapeKey`. This is the "leave shipworks ->
+  next battle" link.
+- Skirmish flow: Title `TITLE_SKIRMISH` -> `Gui_BuildSkirmishSlotScreen`; `TITLE_SLOT_SKIRMISH`:
+  fresh (`profile+0x118 < 0`) -> `Scene_ExitToHall` -> `PreselectSkirmish.seria`; in-progress ->
+  `Scene_LoadMapSeria(NULL)` -> `EditorSkirmish.seria`. `TITLE_SKIRMISH_PVP` -> state 50 ->
+  `PreselectSkirmishPVP.seria`. Preselect states: 0 builds cards
+  (`Preselect_BuildShipCardScreen 0x1401c0dc0`), 1 tick, 100 (PRESELECT_DONE sets `0x64`)
+  collects `PRESELECT_DECK`, 200 creates fleets (`Fleet_CreateEscadraFromShips`, side 1.0 SP;
+  PVP first +1 then -1) and loads `CombatSkirmish(.PVP).seria`. PVP loops `[0x147fc73a0]` until
+  `profile+0xa8` players (`PRESELECT_NPLAYERS` cycles `+0xa8` 1..4, min 2 in PVP).
+- `CombatSkirmish` reuses `SCR_COMBAT` generator/shared code: state 0 ground = 10000 wide,
+  random seed/params, `generateCityLandscape`; state 1 -> `0x1402c31b0` (`SCR_COMBAT` setup
+  `0x1402cdaf0`); state 2 `0x1402cc7e0`; state 3 `0x1402ce8f0`, adds `[0x147fc6fc0]` to
+  `profile+0x2a8`, healthy survivor (`m_landing=1`) -> `City_generatedSkirmish.seria` else
+  `EditorSkirmish.seria`; state 100 -> `Profile_DeleteAndSave(1,[0x147fc6878],1)` (reset
+  skirmish profile + Title). PVP state 0 builds `buildPrecombatScreen 0x1402d7620` (the 4-column
+  PVP pre-combat screen; OK -> `hotseatPrecombatOk 0x1402d8ee0`); state 1 -> `0x1402cdfb0`
+  PVP setup; states 2/3 `0x1402cce70`/`0x1402ceee0`; round++ to 5 then `PreselectSkirmishPVP`.
+  `City_generatedSkirmish` is the between-wave landing/city hub (7000 ground, city props,
+  `LANDING_COUNT`, `NOT_ENOUGH_FUEL`); states 5/11 load `EditorSkirmish.seria`.
+- `Combat_test.seria`/`SCR_COMBAT_TEST` has no file-name loader in 1.163 (legacy branch
+  `0x1402c4848`). `EDC_TEST_FIGHT` (`ClickFunc 0x14013d7b7`) loads
+  `Objects/Designs/Test/<id>.seria` via `0x14024d960`, builds enemy via `Fleet_BuildShopOffer
+  0x140206950`, sets `0x147fc6fb6=1`, queues `Combat.seria` (`SCR_COMBAT`).
+  `Combat_modded.seria` = custom `SCR_COMBAT` level: `LEVEL_ROOT` `m_children=15` holding 42
+  static `Body`/`Mesh` objects (`m_state=2`, `m_density=0`, `m_health=1e10`, `m_layer=0`,
+  `m_scale=7`, `m_z=1.6`), bounds 3000x2000, no terrain keys. A level's objects are simply
+  `Body` nodes under `m_world` (`LEVEL_ROOT`); scene code still generates terrain/ground unless
+  the script/setup changes. Phase 4 (export current editor world as level `.seria` / play a
+  custom combat map) should start from that representation.
+- `migrateShipDesigns 0x14023cd00` (caller `PreLoadLibraries 0x140234903`): version gate
+  `CORE_LAST_LOADED_VERSION` (`0x1403c13d0`, Config.ini) vs `GetGameVersionString "%.2f"`
+  (`GameVersionFloat 0x1403c0de0` -> "1.16"); `initGame` stamps the new version and writes
+  Config.ini at `0x1401acfec..0x1401ad031` (`WriteConfigIniFile 0x14024d520`). When mismatched it
+  copies `Ships/*` to `Ships_backup/`, then per `Ships/*.seria`: `LoadSeriaFile`,
+  `Ship_RecreateFromDesign 0x14023a460` (old `memmoveMAIN`, full rebuild from `parts.seria`
+  prototypes + slot validation; vanilla zeroes `m_angle` for prototype `m_ed_rotate==0`;
+  hf_ship_rotation patches the `Shipyard_RotatePart` call at `0x14023c0b5`), fallback
+  `Ship_RecreateFromBackup 0x14023c820` (loaded node, not the backup folder), logs
+  `Error in ship conversion` / `Error in light ship conversion`, refresh card stats and
+  `Creature_CalculateStats`, `ISerializable_SerializeToFile 0x14024e3e0` back to the file.
+  No `migrat` locale string in 1.163/1.151 exes/dialogs; the localized text is
+  `#RECREATE_SHIP_VERSION_COMPATIBLE` ("Compatible with version") written as
+  `versionCompatibility=... 1.15` (83 of 163's `Ships/*.seria`; one 1.16). Current test install
+  Config `1.16` equals the build -> runs only after a version mismatch (e.g. copied 1.151
+  Config `1.15`); `Ships_backup/` is empty in both test installs. Extended-editor ship saves
+  live in `Ships/` and would be rewritten by such a migration (ids re-randomized, stats/card
+  refreshed, `versionCompatibility` stamped; multi-joint/custom-layout ships may fall back).
+- Native level-editing scripts checked for the phase-4 question: `SCR_LEVEL_EDIT`
+  (`0x1402bbc26`, state 0 only: sets 7000 landscape params, `generateCityLandscape(1,0,0.7)`,
+  `INC` state; no GUI/loader) and `SCR_EMPTYWORLD` (`0x1402bbcf3`, state 0 only:
+  `[0x143a119d0]=9`, `generateCityLandscape(0,1,0.7)`, `INC`) are dead shells; `SCR_BUILDER`
+  (`0x1402bbd41`) is the campaign Intrepid construction sequence (strings "Intrepid",
+  "Intrepid Mk2/Mk3"; `0x1401b5e60`, `[0x147fc7370]` steps), not a map editor. `Level_Edit.seria`
+  and `Builder.seria` file names have no code references. `ED_SAVELOAD_SAVE` uses
+  `APP::SaveVolume 0x14024ecc0` into `Ships/<name>.seria` (Node wrapper; candidate to serialize
+  world bodies for an exporter). Native `Level_TeardownAndSave 0x14024e6d0` (called by
+  `SomethingPreTask 0x140286ef1` when `SetLevelSeriaToLoad`'s 3rd arg `0x143a11908` is non-zero)
+  destroys live creatures, then `ISerializable_SerializeToFile(LevelSingleton,
+  "Data/Levels/<name>")` (`0x14024ec3d`) - destructive, not safe as-is in the editor.
+  Level load: `SetLevelSeriaToLoad 0x14025afd0` -> `SomethingPreTask 0x140286e40` ->
+  `reload_sg 0x140240b90` -> `LoadSeriaFile(LevelSingleton, "Data/Levels/"+name)` +
+  `Level::Load 0x1402d4270`.
+- Phase 4 (level export / play custom map) **not implemented yet**; design options recorded in
+  `hf_notes/docs/findings/strategy/skirmish-mode.md` §8b.
+
+
