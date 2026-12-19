@@ -258,7 +258,7 @@ and the additions files):
 The manual is standalone and reads its pages from plain text files instead of the language pack.
 
 - Put `exted_english.seria` / `exted_russian.seria` in `Modloader/assets/` (scanned recursively; pages use `#PAGE_<n>` / glossary/title entries inside these locale files).
-- Format: one entry per line, `#PAGE_<n><TAB>rich-label markup` (or `#EXED_MANUAL_PAGE_<n>`; a space works as the separator too, and a plain `TITLE@body` page value is styled with the default manual fonts), and optionally `#GLOSS_KEY<TAB>definition` for manual-local glossary definitions. Optional `#TITLE<TAB>...` (or `#EXED_MANUAL_TITLE`, or `#MODULE_NAME` as a legacy alias for the title) is shown before `current/total` on the status line.
+- Format: one entry per line, `#PAGE_<n><TAB>rich-label markup` (or `#EXED_MANUAL_PAGE_<n>`), and optionally `#GLOSS_KEY<TAB>definition` for manual-local glossary definitions. Optional `#TITLE<TAB>...` (or `#EXED_MANUAL_TITLE`, or `#MODULE_NAME` as a legacy alias for the title) is shown before `current/total` on the status line.
 - Pages are merged from all files and ordered numerically (1..128; gaps are fine). The number is not displayed; it only selects order and page count. If no `#PAGE_<n>` entries exist, an English fallback hint page is shown.
 - The value is passed straight to the native rich-label layout: game fonts, `@` line breaks and gaps, `{font=...}`, `{align=...}`, `{color=...}`, `{max=...}`, `{animation=...}`.
 - Files saved as UTF-8 are converted to CP1251 glyph bytes automatically (Cyrillic); files saved as ANSI/CP1251 single-byte are read as-is. Keep each page on one line.

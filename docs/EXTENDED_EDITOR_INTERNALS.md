@@ -1595,8 +1595,3 @@ omitted):
 ## Probe69: title EXTENDED EDITOR button 3px right (2026-12-19)
 
 - `menu.rs` `TITLE_X` -249.0 -> -246.0 (screen centre x 711 -> 714) moves the title button hitbox and its `title_exteditor` animation centre 3px right together; animation asset untouched. Probe69 DLL 802304 B SHA-256 `B155D4014DD326349A10E0C6AE221E5199693AF76847DDB90BC6F0AEE004C762`; 41 tests pass.
-
-
-## Probe70: manual page entry separator/plain-page fix (2026-12-19)
-
-- `src/pages.rs::split_entry` now accepts TAB or a plain ASCII space after `#KEY` and trims leading whitespace from values, so hand-written `#PAGE_1 INTRO@body` lines load instead of logging `entry without a tab ignored` and falling back. Rich-label page values still passed unchanged (detected by first non-whitespace byte `{`); plain page text is wrapped by `normalize_page_markup` with the existing `flash_large` title / `dinpro_16_med` max=820 body styles, splitting at the first `@`. Tests 43 pass; probe70 DLL 805376 B SHA-256 `463841CFE8C386F374EE51BFD75A92829071D4AD0D0437F0B8031B5FEADA37CD`; test install assets untouched (user-edited file now loads 2 pages).
