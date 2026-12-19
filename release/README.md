@@ -47,7 +47,7 @@ The **ADD COUPLING** button creates a blank coupling at the part origin (local `
 
 Part module merging is performed by the separate `hf_media_loader` DLL; keep it active for modules to be merged.
 Drop a `.seria` file under `Modloader/assets/modules/` (subfolders are scanned) containing a `Body` cut-out from `parts.seria` and/or a `Stats` cut-out from `OL.seria`; full library exports work too.
-At the next launch the module blocks are merged into `Libraries/parts.seria` and `Libraries/OL.seria` before the game loads them.
+At the next launch the module blocks are written into the on-disk `Libraries/parts.seria` and `Libraries/OL.seria` files (not a runtime-only overlay) before the game loads them.
 Existing OIDs always win; invalid/unterminated module files and blocks without `m_oid` are logged and skipped, duplicate module OIDs are ignored, and every merge backs up both libraries to `.exted_modules.bak` before the atomic write.
 Injected OIDs are tracked in `Modloader/assets/.exted_modules_manifest.tsv`; deleting a module file and launching again removes its injected entries, and relaunching unchanged is a no-op with no duplicates.
 Check the Modloader log for the merged/removed/skipped OID list.

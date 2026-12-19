@@ -47,7 +47,7 @@ Turn its type bits on with the existing `1..12`, `M` and `S` buttons after creat
 ## Plug-n-play part modules
 
 Part module merging is handled by the separate `hf_media_loader` DLL (installed for the shared assets anyway); keep it active for modules to be processed.
-Drop a `.seria` file under `Modloader/assets/modules/` (subfolders are scanned too) and it is merged into `Libraries/parts.seria` and/or `Libraries/OL.seria` at the next game launch, before the game loads its part libraries.
+Drop a `.seria` file under `Modloader/assets/modules/` (subfolders are scanned too) and its Body/Stats blocks are written into the on-disk `Libraries/parts.seria` and/or `Libraries/OL.seria` files at the next game launch, before the game loads its part libraries (it is not a runtime-only overlay).
 A module file is just the cut-out of the part: copy a `Body` block from `parts.seria` (including its `m_children=15` line) and the matching `Stats` block from `OL.seria` (including its `m_stats=2051` line) into one `.seria` file; a full `parts.seria` or `OL.seria` export works too.
 Every module file is validated first: bad braces, non-UTF-8 files and `Body`/`Stats` blocks without `m_oid` are logged and skipped without touching the libraries.
 Existing OIDs always win, so vanilla parts and your earlier edits are never overwritten; duplicate module parts are ignored with a log warning.

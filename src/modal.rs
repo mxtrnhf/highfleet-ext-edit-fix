@@ -78,19 +78,38 @@ fn show_confirm_dialog(name: &str, text: &[u8]) -> bool {
         log::error!("hf_extended_editor: could not build warning dialog text for '{name}'");
         return false;
     }
-    let create: unsafe extern "C" fn(*mut u8, *mut u8, *const c_char, *const c_char) =
+    let create: unsafe extern "C" fn(*mut u8, *mut u8, *const c_char, *const c_char, f32, f32) =
         unsafe { std::mem::transmute(CREATE_CONFIRM_DIALOG) };
     // SAFETY: both buffers are initialized EscadraNames and the two label keys are static
-    // NUL-terminated strings; this runs on the game thread like the regular editor's warnings.
+    // NUL-terminated strings; panelX/panelY are the two trailing stack floats the native
+    // confirm-dialog builder reads (0, 0 centres the dialog, matching Editor_HandleEscapeKey).
+    // Omitting them leaves stack garbage there and can push the panel and its buttons offscreen.
     unsafe {
         create(
             name_buffer.0.as_mut_ptr(),
             text_buffer.0.as_mut_ptr(),
             OK_BUTTON_KEY.as_ptr(),
             CANCEL_BUTTON_KEY.as_ptr(),
+            0.0,
+            0.0,
         );
         tidy(&mut text_buffer);
         tidy(&mut name_buffer);
+    }
+    for suffix in ["_BLACK", "_PNL", "_TXT", "_YES", "_NO"] {
+        let mut element = format!("{name}{suffix}").into_bytes();
+        element.push(0);
+        let gui = engine::find(&element);
+        if gui != 0 {
+            log::info!(
+                "hf_extended_editor: warning dialog element {}",
+                engine::describe(gui)
+            );
+        } else {
+            log::warn!(
+                "hf_extended_editor: warning dialog element {name}{suffix} not found after creation"
+            );
+        }
     }
     true
 }
