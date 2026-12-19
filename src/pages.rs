@@ -259,6 +259,47 @@ fn glyph_bytes(raw: &[u8], language: LocaleLanguage) -> Vec<u8> {
     }
 }
 
+/// Splits a `#KEY value` line at the first tab or space, trimming leading whitespace from the
+/// value. Accepting a plain space as well as a tab makes hand-written manual pages forgiving;
+/// rich-label markup values keep their contents after the first separator untouched.
+fn split_entry(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    if line.is_empty() || line[0] != b'#' {
+        return None;
+    }
+    let separator = line
+        .iter()
+        .position(|&byte| byte == b'\t' || byte == b' ')?;
+    let key = &line[..separator];
+    let mut value = &line[separator + 1..];
+    while let Some((first, rest)) = value.split_first() {
+        if *first == b' ' || *first == b'\t' {
+            value = rest;
+        } else {
+            break;
+        }
+    }
+    Some((key, value))
+}
+
+/// Wraps simple `TITLE@body` page text in the manual's default rich-label styles. Values that
+/// already start with a `{...}` rich-label directive are kept unchanged.
+fn normalize_page_markup(value: Vec<u8>) -> Vec<u8> {
+    let first = value.iter().find(|byte| !byte.is_ascii_whitespace());
+    if first == Some(&b'{') {
+        return value;
+    }
+    let (title, body) = match value.iter().position(|&byte| byte == b'@') {
+        Some(index) => (&value[..index], &value[index + 1..]),
+        None => (&b""[..], value.as_slice()),
+    };
+    let mut markup = Vec::with_capacity(title.len() + body.len() + 120);
+    markup.extend_from_slice(b"{font=flash_large}{align=2}{color=4294967295}");
+    markup.extend_from_slice(title);
+    markup.extend_from_slice(b"@12{font=dinpro_16_med}{align=0}{max=820}{color=4294967295}");
+    markup.extend_from_slice(body);
+    markup
+}
+
 /// Loads the selected locale's UI strings, manual pages, title and glossary definitions.
 pub(crate) fn load() -> ManualData {
     let Some(root) = game_root() else {
@@ -284,18 +325,18 @@ pub(crate) fn load() -> ManualData {
             if line.is_empty() || line[0] != b'#' {
                 continue;
             }
-            let Some(tab) = line.iter().position(|&byte| byte == b'\t') else {
+            let Some((key_bytes, value_bytes)) = split_entry(line) else {
                 log::warn!(
-                    "hf_extended_editor manual: {}: entry without a tab ignored: {}",
+                    "hf_extended_editor manual: {}: entry without a key/value separator ignored: {}",
                     file.display(),
                     String::from_utf8_lossy(line)
                 );
                 continue;
             };
-            let key = String::from_utf8_lossy(&line[..tab])
+            let key = String::from_utf8_lossy(key_bytes)
                 .trim()
                 .to_ascii_uppercase();
-            let mut value = line[tab + 1..].to_vec();
+            let mut value = value_bytes.to_vec();
             for byte in &mut value {
                 if *byte == 0 {
                     *byte = b' ';
@@ -307,7 +348,7 @@ pub(crate) fn load() -> ManualData {
                 .and_then(|number| number.parse::<u32>().ok());
             if let Some(number) = page_number {
                 if number >= 1 && number <= MAX_PAGES {
-                    pages.insert(number, value);
+                    pages.insert(number, normalize_page_markup(value));
                 }
             } else if key == "#TITLE" || key == "#EXED_MANUAL_TITLE" {
                 title = value;
@@ -420,4 +461,35 @@ fn fallback_markup() -> Vec<u8> {
         Page numbers are read in numeric order. Rich-label markup supports fonts, {align=...}, \
         {color=...}, {max=...}, {animation=...}, @ line breaks and {glossary=DISPLAY,GLOSS_KEY}.";
     text.as_bytes().to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entries_accept_tab_or_space_separators() {
+        assert_eq!(
+            split_entry(b"#PAGE_1\t{font=x}Title"),
+            Some((&b"#PAGE_1"[..], &b"{font=x}Title"[..]))
+        );
+        assert_eq!(
+            split_entry(b"#PAGE_1 INTRO@Body text"),
+            Some((&b"#PAGE_1"[..], &b"INTRO@Body text"[..]))
+        );
+        assert_eq!(
+            split_entry(b"#TITLE  EXTENDED EDITOR MANUAL"),
+            Some((&b"#TITLE"[..], &b"EXTENDED EDITOR MANUAL"[..]))
+        );
+        assert_eq!(split_entry(b"#NO_SEPARATOR"), None);
+    }
+
+    #[test]
+    fn plain_page_text_gets_rich_label_styles() {
+        let markup = normalize_page_markup(b"INTRO@This is @ line text".to_vec());
+        assert!(markup.starts_with(b"{font=flash_large}{align=2}{color=4294967295}INTRO@12"));
+        assert!(markup.ends_with(b"This is @ line text"));
+        let rich = b"{font=flash_large}Already@12styled".to_vec();
+        assert_eq!(normalize_page_markup(rich.clone()), rich);
+    }
 }
