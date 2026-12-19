@@ -28,24 +28,21 @@ const BODY_CODE: usize = 0x28;
 const BODY_OID: usize = 0x190;
 const BODY_SLOT_TYPE: usize = 0x368;
 const BODY_COUNT: usize = 0x7a8;
-/// Blueprint/repair flag byte next to `m_count`; normal library prototypes keep it zero.
-const BODY_BLUEPRINT_FLAG: usize = 0x7ad;
 const NODE_NAME: usize = 0xc8;
 const NODE_CHILDREN_COUNT: usize = 0x108;
 /// `mov r8d, [r14+0x7a8]` in `GUI_ClickFunc`: the ctrl+LMB full-stack count branch for
 /// `ED_LIBRARY_INV` in the extended editor. detoured (7 bytes) to `full_stack_count`.
-/// PART MENUS (tab 0) clamps to a single click; NEW/OTHER PARTS clone the whole stack while
-/// keeping the prototype; ALL PARTS (tab 3, and filtered search) uses the vanilla take behavior,
-/// detaching the prototype from the live library.
+/// PART MENUS (tab 0) and NEW/OTHER PARTS (tabs 1/2) clamp ctrl+LMB to a single pick, matching
+/// PART MENUS and preventing clone-copy stack duplication; ALL PARTS (tab 3, and filtered
+/// search) uses the vanilla take behavior, detaching the prototype from the live library.
 pub(crate) const LIBRARY_BUY_COUNT_SITE: usize = 0x1_4012_ffc6;
 pub(crate) const LIBRARY_BUY_COUNT_STOLEN: [u8; 7] = [0x45, 0x8b, 0x86, 0xa8, 0x07, 0x00, 0x00];
 pub(crate) const LIBRARY_BUY_COUNT_CONTINUATION: usize = 0x1_4012_ffd6;
-/// 0 = PART MENUS (single click); 1 = NEW/OTHER PARTS (full-stack clone copy);
-/// 2 = ALL PARTS (vanilla full-stack take, prototype detached from the live library).
+/// 0 = PART MENUS / NEW / OTHER PARTS (single pick);
+/// 1 = ALL PARTS (vanilla full-stack take, prototype detached from the live library).
 static FULL_STACK_MODE: AtomicUsize = AtomicUsize::new(0);
 const FULL_STACK_SINGLE: usize = 0;
-const FULL_STACK_COPY: usize = 1;
-const FULL_STACK_TAKE: usize = 2;
+const FULL_STACK_TAKE: usize = 1;
 /// `GUI::fontcolor` (`0xRRGGBB`; the alpha byte comes from computed opacity in `Gui_Draw`).
 const GUI_FONT_COLOR: usize = 0xa8c;
 /// `ObjectList_SetupGridLayout` scratch array of owner children and its dword count.
@@ -1489,49 +1486,34 @@ fn update_filter_snapshot(state: &State) -> Option<Vec<usize>> {
     if let Ok(mut guard) = FILTER_MATCH.lock() {
         *guard = stored;
     }
-    let mode = match state.active_tab {
-        0 => FULL_STACK_SINGLE,
-        3 => FULL_STACK_TAKE,
-        _ => FULL_STACK_COPY,
-    };
-    FULL_STACK_MODE.store(mode, Relaxed);
+    FULL_STACK_MODE.store(full_stack_mode_for_tab(state.active_tab), Relaxed);
     result
+}
+
+/// Only ALL PARTS (tab 3) takes a whole stack with ctrl+LMB; all filtered tabs take one part.
+fn full_stack_mode_for_tab(active_tab: usize) -> usize {
+    if active_tab == 3 {
+        FULL_STACK_TAKE
+    } else {
+        FULL_STACK_SINGLE
+    }
 }
 
 /// Computes the `R8D` count for the native ctrl+LMB branch in `GUI_ClickFunc`.
 ///
-/// PART MENUS (tab 0) clamps ctrl+LMB to a single pick. NEW/OTHER PARTS (tabs 1/2) keep the safe
-/// clone behavior: the prototype's count is temporarily doubled before native `Shop_BuyPart`
-/// runs, so its copy branch clones the whole stack and its own `count` subtraction restores the
-/// prototype's original count. ALL PARTS (tab 3, and search results, which switch to ALL PARTS)
-/// returns the vanilla full-stack count so `Shop_BuyPart` detaches the prototype from the library
-/// (vanilla take-whole-stack).
+/// PART MENUS (tab 0) and NEW/OTHER PARTS (tabs 1/2) clamp ctrl+LMB to a single pick, so the
+/// filtered views cannot clone-copy stacks into the cursor and duplicate library entries when
+/// placed back. ALL PARTS (tab 3, and search results, which switch to ALL PARTS) returns the
+/// vanilla full-stack count so `Shop_BuyPart` detaches the prototype from the library (vanilla
+/// take-whole-stack).
 pub(crate) extern "C" fn full_stack_count(body: usize) -> u32 {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let mode = FULL_STACK_MODE.load(Relaxed);
-        let original = mem::i32_or(body + BODY_COUNT, 1);
-        if mode == FULL_STACK_SINGLE {
-            return 1;
-        }
-        if mode == FULL_STACK_TAKE {
+        if FULL_STACK_MODE.load(Relaxed) == FULL_STACK_TAKE {
             // Vanilla behavior: Shop_BuyPart detaches the prototype when count <= requested.
-            return original.max(0) as u32;
+            mem::i32_or(body + BODY_COUNT, 0).max(0) as u32
+        } else {
+            1
         }
-        if original <= 0 {
-            return 0;
-        }
-        // Only the normal (non-blueprint) prototype branch clones and subtracts `count` back.
-        if body != 0
-            && mem::readable(body + BODY_COUNT, 4)
-            && mem::u8_or(body + BODY_BLUEPRINT_FLAG, 0) == 0
-        {
-            if let Some(doubled) = original.checked_mul(2) {
-                // SAFETY: the Body fields were just proved readable; the live prototype stays in
-                // the library and Shop_BuyPart's copy branch will subtract `original` afterwards.
-                unsafe { mem::write::<i32>(body + BODY_COUNT, doubled) };
-            }
-        }
-        original as u32
     }));
     result.unwrap_or(1)
 }
@@ -1854,6 +1836,14 @@ mod tests {
     #[test]
     fn empty_query_tokens_do_not_filter() {
         assert!(build_tokens(b"   ").is_empty());
+    }
+
+    #[test]
+    fn ctrl_lmb_takes_full_stack_only_in_all_parts() {
+        assert_eq!(full_stack_mode_for_tab(0), FULL_STACK_SINGLE);
+        assert_eq!(full_stack_mode_for_tab(1), FULL_STACK_SINGLE);
+        assert_eq!(full_stack_mode_for_tab(2), FULL_STACK_SINGLE);
+        assert_eq!(full_stack_mode_for_tab(3), FULL_STACK_TAKE);
     }
 
     fn craft_index() -> usize {

@@ -1595,3 +1595,8 @@ omitted):
 ## Probe69: title EXTENDED EDITOR button 3px right (2026-12-19)
 
 - `menu.rs` `TITLE_X` -249.0 -> -246.0 (screen centre x 711 -> 714) moves the title button hitbox and its `title_exteditor` animation centre 3px right together; animation asset untouched. Probe69 DLL 802304 B SHA-256 `B155D4014DD326349A10E0C6AE221E5199693AF76847DDB90BC6F0AEE004C762`; 41 tests pass.
+
+
+## Probe72: ctrl+LMB single-pick in NEW/OTHER PARTS (2026-12-19)
+
+- library_ui.rs::full_stack_mode_for_tab: tabs 0 (PART MENUS), 1 (NEW PARTS), 2 (OTHER PARTS) use FULL_STACK_SINGLE (ctrl+LMB returns 1, identical to a normal single pick); only tab 3 (ALL PARTS, and search which switches to tab 3) uses FULL_STACK_TAKE (native full-stack count). Removed the probe38 probe40 clone-copy path (prototype count doubling / FULL_STACK_COPY / BODY_BLUEPRINT_FLAG), which left the library count unchanged and let place-back duplicate stacks without bound. Test ctrl_lmb_takes_full_stack_only_in_all_parts; 42 tests pass; probe72 DLL 802304 B SHA-256 E6E9B7D11E039C12EB16611052D0211FF90D6A8654037C014122EEF28AE143B3.
