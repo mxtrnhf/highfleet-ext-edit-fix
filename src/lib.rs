@@ -10,7 +10,6 @@ mod menu;
 mod menu_ui;
 mod mesh_ui;
 mod modal;
-mod modules;
 mod multi_joint;
 mod pages;
 mod parts;
@@ -66,7 +65,6 @@ extern "C" fn init() -> bool {
                 "hf_extended_editor v{}: hooks installed",
                 env!("CARGO_PKG_VERSION")
             );
-            modules::merge_on_startup();
             true
         }
         Err(error) => {

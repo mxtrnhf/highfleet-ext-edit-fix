@@ -46,6 +46,7 @@ Turn its type bits on with the existing `1..12`, `M` and `S` buttons after creat
 
 ## Plug-n-play part modules
 
+Part module merging is handled by the separate `hf_media_loader` DLL (installed for the shared assets anyway); keep it active for modules to be processed.
 Drop a `.seria` file under `Modloader/assets/modules/` (subfolders are scanned too) and it is merged into `Libraries/parts.seria` and/or `Libraries/OL.seria` at the next game launch, before the game loads its part libraries.
 A module file is just the cut-out of the part: copy a `Body` block from `parts.seria` (including its `m_children=15` line) and the matching `Stats` block from `OL.seria` (including its `m_stats=2051` line) into one `.seria` file; a full `parts.seria` or `OL.seria` export works too.
 Every module file is validated first: bad braces, non-UTF-8 files and `Body`/`Stats` blocks without `m_oid` are logged and skipped without touching the libraries.
@@ -53,7 +54,7 @@ Existing OIDs always win, so vanilla parts and your earlier edits are never over
 The first merge backs up the previous library to `Libraries/parts.seria.exted_modules.bak` / `Libraries/OL.seria.exted_modules.bak` and writes through a synced temp file plus rename.
 Injected OIDs are recorded in `Modloader/assets/.exted_modules_manifest.tsv`; delete the module file and launch again to remove exactly those injected entries (entries you added yourself are left alone).
 Re-launching without changing modules is a no-op with no duplicate OIDs; the Modloader log lists every merged/removed/skipped OID.
-Merge happens once at startup; if you do not have `hf_extended_editor` active the modules are not processed.
+Module merge happens at media-loader startup, even if the media loader also freezes for a `media.res` update.
 
 ## Development
 
