@@ -1590,3 +1590,8 @@ omitted):
 - Stale mode-6 lock: clicking `ED_OBJECT` (main EDIT) or hiding the tool panel without switching tabs leaves `DAT_1403ef36c=6` and pins visible while parts stop being selectable (`Sound_UpdateRadioBandNoises` skips `Editor_SetMode(0)` for `ED_OBJECT`). `slots_ui::tick` now sees `mode==6 && state(ED_SLOTS_PANEL)!=2`, sanitizes the ring and calls `Editor_SetMode(0)` itself.
 - ADD COUPLING additive check: MAIN TOOLS -> NEW PART clones `MDL_FERMA1X1_01`, whose serialized slots are 4x `m_type=5` (M/S both, sides) + 1x `m_type=1097` (master-only, center). `add_coupling` appends exactly one slot (local 0,0, `m_type=0`, M=1,S=1); probe64 log `slots=5->6` confirms. Probe65 logs ring before/after clear and after `Editor_CreateSlotPinElements`.
 - Probe65 editor DLL 802304 B SHA-256 `8AF9B21142F6E6631D09A28298BBD37E9F8DB7B2E1B72B33B6C270723E474F30`; 41 unit tests pass. Media loader active probe3 unchanged.
+
+
+## Probe69: title EXTENDED EDITOR button 3px right (2026-12-19)
+
+- `menu.rs` `TITLE_X` -249.0 -> -246.0 (screen centre x 711 -> 714) moves the title button hitbox and its `title_exteditor` animation centre 3px right together; animation asset untouched. Probe69 DLL 802304 B SHA-256 `B155D4014DD326349A10E0C6AE221E5199693AF76847DDB90BC6F0AEE004C762`; 41 tests pass.

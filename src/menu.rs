@@ -20,8 +20,8 @@ const BODY_UPDATE_HUD_MARKERS: usize = 0x14002d7b0;
 const STRING_APPEND_ENG_SUFFIX: usize = 0x1401b20f0;
 const TITLE_ANIMATION_BASE: &[u8] = b"title_exteditor";
 /// Vertical title button: adjacent to the CAMPAIGN panel, between ribbon and quote plate.
-/// Screen-space position in 1920x1080: centre (711, 650.5) -> world (-249, 110.5).
-const TITLE_X: f32 = -249.0;
+/// Screen-space position in 1920x1080: centre (714, 650.5) -> world (-246, 110.5).
+const TITLE_X: f32 = -246.0;
 const TITLE_Y: f32 = 110.5;
 const TITLE_WIDTH: f32 = 48.0;
 const TITLE_HEIGHT: f32 = 177.0;
