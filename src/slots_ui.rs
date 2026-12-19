@@ -32,10 +32,16 @@ const CREATE_SLOT_ENTRY: usize = 0x1_4001_bca0;
 const CLEAR_SLOT_PINS: usize = 0x1_400d_dbd0;
 const CREATE_SLOT_PIN_ELEMENTS: usize = 0x1_400d_bf60;
 const LINK_CLEAR_VECTOR: usize = 0x1_400c_2400;
+const MODE_GLOBAL: usize = 0x1_403e_f36c;
+const SET_MODE: usize = 0x1_400d_c300;
 
 /// `Sound_UpdateMapInstruments` instruction hook site: `LEA RBX,[RDX+0xa40]` (7 bytes).
 pub(crate) const DRAG_SYNC_SITE: usize = 0x1_4013_f535;
 pub(crate) const DRAG_SYNC_STOLEN: [u8; 7] = [0x48, 0x8d, 0x9a, 0x40, 0x0a, 0x00, 0x00];
+
+/// `Editor_SetMode` entry hook site (`MOV RAX,RSP; MOV [RAX+8],RBX`, 7 bytes).
+pub(crate) const SET_MODE_SITE: usize = 0x1_400d_c300;
+pub(crate) const SET_MODE_STOLEN: [u8; 7] = [0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x08];
 
 const LINK_STRIDE: usize = 0x18;
 const LINK_BODY: usize = 0x8;
@@ -113,6 +119,120 @@ fn top_body() -> usize {
     let get: unsafe extern "C" fn() -> usize = unsafe { std::mem::transmute(GET_TOP_ELEMENT) };
     // SAFETY: game thread; returns the editor's last selected body (vector 0x1403ef3d0) or null.
     unsafe { get() }
+}
+
+/// Short diagnostic string of the slot-pin ring (begin/end/cap and entry pointers).
+fn ring_summary() -> String {
+    let begin = mem::pointer(SLOT_PIN_RING_BEGIN);
+    let end = mem::pointer(SLOT_PIN_RING_END);
+    let capacity = mem::pointer(SLOT_PIN_RING_END + 8);
+    let count = if begin != 0 && end > begin {
+        ((end - begin) / LINK_STRIDE).min(MAX_ENTRIES)
+    } else {
+        0
+    };
+    let mut text = format!("ring begin=0x{begin:x} end=0x{end:x} cap=0x{capacity:x} count={count}");
+    if count > 0 && mem::readable(begin, count * LINK_STRIDE) {
+        for index in 0..count.min(32) {
+            let pin = mem::pointer(begin + index * LINK_STRIDE + LINK_BODY);
+            text.push_str(&format!(" [{index}=0x{pin:x}]"));
+        }
+    }
+    text
+}
+
+/// True when `pin` is a readable live GUI body with a callable vtable +0x48.
+fn ring_pin_valid(pin: usize) -> bool {
+    if pin == 0 || !mem::readable(pin, 0x50) {
+        return false;
+    }
+    let code = mem::u32_or(pin + 0x28, 0);
+    if code & 0x4000f != 0x4000f {
+        return false;
+    }
+    let vtable = mem::pointer(pin);
+    if vtable == 0 || !mem::readable(vtable + 0x48, 8) || mem::pointer(vtable + 0x48) == 0 {
+        return false;
+    }
+    mem::i32_or(pin + 0x48, 0) != 0
+}
+
+/// Removes null/dead/invalid slot-pin links from the ring before a mode teardown walks them.
+/// When every entry is valid this is a no-op. When damaged entries exist, every valid pin is
+/// killed through its vtable +0x48, its Link is unlinked, bad Links are skipped, and the ring end
+/// is reset to its begin. Returns the number of removed entries.
+fn sanitize_slot_pin_ring(reason: &str) -> usize {
+    let begin = mem::pointer(SLOT_PIN_RING_BEGIN);
+    let end = mem::pointer(SLOT_PIN_RING_END);
+    if begin == 0 || end <= begin {
+        return 0;
+    }
+    let count = ((end - begin) / LINK_STRIDE).min(MAX_ENTRIES);
+    if count == 0 || !mem::readable(begin, count * LINK_STRIDE) {
+        return 0;
+    }
+    let mut entries = Vec::with_capacity(count);
+    let mut bad = 0_usize;
+    for index in 0..count {
+        let entry = begin + index * LINK_STRIDE;
+        let pin = mem::pointer(entry + LINK_BODY);
+        let valid = ring_pin_valid(pin);
+        if !valid {
+            bad += 1;
+        }
+        entries.push((index, entry, pin, valid));
+    }
+    if bad == 0 {
+        return 0;
+    }
+    log::warn!(
+        "hf_extended_editor: COUPLINGS ring sanitize ({reason}): {bad} invalid of {count} entries ({})",
+        ring_summary()
+    );
+    let unlink: unsafe extern "C" fn(usize) = unsafe { std::mem::transmute(0x1_4019_4d20_usize) };
+    for (index, entry, pin, valid) in entries {
+        if valid {
+            let vtable = mem::pointer(pin);
+            let kill_address = mem::pointer(vtable + 0x48);
+            if kill_address != 0 {
+                // SAFETY: vtable +0x48 is Body_Kill on a live GUI pin just validated.
+                let kill: unsafe extern "C" fn(usize) =
+                    unsafe { std::mem::transmute(kill_address) };
+                unsafe { kill(pin) };
+            }
+            // SAFETY: entry is the ring Link for a live pin; Link_UnlinkFromNode detaches it.
+            unsafe { unlink(entry) };
+        } else {
+            log::warn!(
+                "hf_extended_editor: COUPLINGS ring sanitize ({reason}): dropped invalid entry {index} pin=0x{pin:x}"
+            );
+        }
+    }
+    // SAFETY: the ring vector header global is live while the editor session is active.
+    unsafe { mem::write::<usize>(SLOT_PIN_RING_END, begin) };
+    log::warn!(
+        "hf_extended_editor: COUPLINGS ring sanitize ({reason}): cleared ring ({} kept {})",
+        count - bad,
+        ring_summary()
+    );
+    count
+}
+
+/// Callback placed at `Editor_SetMode` entry: logs the transition and sanitizes a damaged pin ring
+/// before the native teardown loop calls Body_Kill on every ring entry.
+pub(crate) extern "C" fn on_set_mode_entry(new_mode: u32) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let old = mem::i32_or(MODE_GLOBAL, -1);
+        let body = top_body();
+        log::info!(
+            "hf_extended_editor: COUPLINGS mode switch requested={new_mode} old={old} body=0x{body:x} {} slots={}",
+            ring_summary(),
+            body_slots(body).len()
+        );
+        if old == 6 || new_mode == 6 {
+            sanitize_slot_pin_ring("Editor_SetMode");
+        }
+    }));
 }
 
 /// Active editor selection vector sentinel (`0x1403ef3a0` in pin modes, else `0x1403ef3d0`).
@@ -393,6 +513,12 @@ pub(crate) fn add_coupling() -> bool {
         return false;
     }
     let before = body_slots(body).len();
+    log::info!(
+        "hf_extended_editor: COUPLINGS add requested: body=0x{body:x} slots={before} mode={} {}",
+        mem::i32_or(MODE_GLOBAL, -1),
+        ring_summary()
+    );
+    sanitize_slot_pin_ring("before add");
     let create: unsafe extern "C" fn(usize, f32, f32, u64, u8, u8) -> usize =
         unsafe { std::mem::transmute(CREATE_SLOT_ENTRY) };
     // SAFETY: body is the live selected Body; `Editor_CreateSlotEntry` allocates and appends a
@@ -426,14 +552,24 @@ pub(crate) fn add_coupling() -> bool {
     // SAFETY: destroys the current ED_SLOT_PIN overlay and resets the ring, the same sequence
     // ClickFunc uses after regenerating preset slots.
     unsafe { clear_pins() };
+    log::info!(
+        "hf_extended_editor: COUPLINGS after clear pins: {}",
+        ring_summary()
+    );
     let create_pins: unsafe extern "C" fn(usize) -> usize =
         unsafe { std::mem::transmute(CREATE_SLOT_PIN_ELEMENTS) };
     // SAFETY: recreates one ED_SLOT_PIN per body slot including the newly appended one.
     unsafe { create_pins(body) };
+    log::info!(
+        "hf_extended_editor: COUPLINGS after create pins: {}",
+        ring_summary()
+    );
+    sanitize_slot_pin_ring("after add");
 
     let after = body_slots(body).len();
     log::info!(
-        "hf_extended_editor: COUPLINGS added coupling {before} local=(0, 0) type=0x{NEW_SLOT_TYPE:x} M={NEW_SLOT_MASTER} S={NEW_SLOT_SLAVE} body=0x{body:x} slots={before}->{after} slot=0x{slot:x}"
+        "hf_extended_editor: COUPLINGS added coupling {} local=(0, 0) type=0x{NEW_SLOT_TYPE:x} M={NEW_SLOT_MASTER} S={NEW_SLOT_SLAVE} body=0x{body:x} slots={before}->{after} slot=0x{slot:x} (existing slots are the part's own/prototype slots; exactly one slot was appended)",
+        before
     );
     true
 }
@@ -527,6 +663,20 @@ fn tick_inner() {
         return;
     }
     if engine::state(state.panel) != Some(2) {
+        // Exiting the EDIT tool / clicking the active tab can hide ED_SLOTS_PANEL without
+        // calling Editor_SetMode(0); mode 6 would stay locked (pins visible, parts unselectable).
+        // Leave the coupling mode ourselves once the panel is no longer shown.
+        if mem::i32_or(MODE_GLOBAL, 0) == 6 {
+            log::info!(
+                "hf_extended_editor: COUPLINGS panel hidden while mode=6; leaving coupling mode ({})",
+                ring_summary()
+            );
+            sanitize_slot_pin_ring("panel hidden");
+            let set_mode: unsafe extern "C" fn(i32) -> usize =
+                unsafe { std::mem::transmute(SET_MODE) };
+            // SAFETY: game thread in the editor label pass; Editor_SetMode tears down mode 6.
+            unsafe { set_mode(0) };
+        }
         return;
     }
 
@@ -1007,5 +1157,11 @@ mod tests {
     fn drag_sync_hook_targets_the_recorded_lea() {
         assert_eq!(DRAG_SYNC_STOLEN, [0x48, 0x8d, 0x9a, 0x40, 0x0a, 0x00, 0x00]);
         assert_eq!(DRAG_SYNC_SITE, 0x1_4013_f535);
+    }
+
+    #[test]
+    fn mode_hook_targets_the_recorded_set_mode_head() {
+        assert_eq!(SET_MODE_STOLEN, [0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x08]);
+        assert_eq!(SET_MODE_SITE, 0x1_400d_c300);
     }
 }

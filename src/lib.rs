@@ -717,6 +717,37 @@ unsafe fn install() -> patchy::Result {
             "hf_extended_editor: glossary position site {glossary_site:#x} bytes differ or unreadable"
         );
     }
+    // COUPLINGS mode lifecycle: log every Editor_SetMode transition and sanitize a damaged
+    // slot-pin ring before the native teardown walks it (entry head is MOV RAX,RSP; MOV [RAX+8],RBX).
+    let mode_site = slots_ui::SET_MODE_SITE;
+    let mode_ok = mem::readable(mode_site, slots_ui::SET_MODE_STOLEN.len())
+        && unsafe {
+            std::slice::from_raw_parts(mode_site as *const u8, slots_ui::SET_MODE_STOLEN.len())
+                == slots_ui::SET_MODE_STOLEN
+        };
+    if mode_ok {
+        patches.detour_trampoline(mode_site, slots_ui::SET_MODE_STOLEN.len(), |site| {
+            let mut code = Trampoline::new();
+            code.call(CallBridge {
+                callback: slots_ui::on_set_mode_entry as *const (),
+                incoming_stack: StackAlignment::Offset8,
+                flags: FlagPolicy::Preserve,
+                keep_return: KeepReturn::Neither,
+                before_call: &[],
+                after_call: &[],
+            });
+            site.replay_verbatim(&mut code);
+            site.resume(&mut code);
+            Ok(code)
+        })?;
+        log::info!(
+            "hf_extended_editor: COUPLINGS mode-transition hook installed at {mode_site:#x} (Editor_SetMode)"
+        );
+    } else {
+        log::error!(
+            "hf_extended_editor: COUPLINGS mode-transition site {mode_site:#x} bytes differ or unreadable; ring sanitize disabled"
+        );
+    }
     // COUPLINGS drag release: `Sound_UpdateMapInstruments` has no `ED_SLOT_PIN` branch, so a
     // dragged slot pin never wrote its position back into the `Slot`. Run before the identifier
     // comparisons (whole instruction `LEA RBX,[RDX+0xa40]`, 7 bytes) and replay it.
