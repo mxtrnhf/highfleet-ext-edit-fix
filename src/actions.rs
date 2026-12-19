@@ -12,6 +12,7 @@ use crate::mem;
 pub(crate) const NEW_SHIP_NAME: &[u8] = b"EXED_NEW_SHIP\0";
 pub(crate) const CLEAR_SHIPS_NAME: &[u8] = b"EXED_CLEAR_SHIPS\0";
 pub(crate) const NEW_PART_NAME: &[u8] = b"EXED_NEW_PART\0";
+pub(crate) const SIMULATE_BATTLE_NAME: &[u8] = b"EXED_SIMULATE_BATTLE\0";
 
 // Steam 1.163 addresses (image base 0x140000000).
 const PHYSICS_BODY_ARRAY: usize = 0x1_43a3_3c90;
@@ -81,6 +82,8 @@ pub(crate) fn handle_click(element: usize, button: u32) -> bool {
             Some(Action::ClearShips)
         } else if engine::name_is(element, NEW_PART_NAME) {
             Some(Action::NewPart)
+        } else if engine::name_is(element, SIMULATE_BATTLE_NAME) {
+            Some(Action::SimulateBattle)
         } else {
             None
         }
@@ -124,6 +127,7 @@ enum Action {
     NewShip,
     ClearShips,
     NewPart,
+    SimulateBattle,
 }
 
 unsafe fn run(action: Action) -> Result<(), String> {
@@ -131,6 +135,7 @@ unsafe fn run(action: Action) -> Result<(), String> {
         Action::NewShip => unsafe { new_ship() },
         Action::ClearShips => unsafe { clear_ships() },
         Action::NewPart => unsafe { new_part() },
+        Action::SimulateBattle => crate::battle::simulate(),
     }
 }
 
@@ -216,6 +221,7 @@ unsafe fn clear_world_bodies() -> ClearReport {
         clear_creature_lists();
         mem::write::<i32>(TARGET_SCREEN_X, 0);
     }
+    crate::battle::clear_tracked_ships();
     report
 }
 
@@ -482,5 +488,6 @@ mod tests {
         assert_eq!(NEW_SHIP_NAME.last(), Some(&0));
         assert_eq!(CLEAR_SHIPS_NAME.last(), Some(&0));
         assert_eq!(NEW_PART_NAME.last(), Some(&0));
+        assert_eq!(SIMULATE_BATTLE_NAME.last(), Some(&0));
     }
 }

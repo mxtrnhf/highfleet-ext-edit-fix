@@ -22,9 +22,10 @@ const SAVELOAD_NAME: &[u8] = b"ED_SAVELOAD\0";
 const NEW_SHIP_NAME: &[u8] = b"EXED_NEW_SHIP\0";
 const CLEAR_SHIPS_NAME: &[u8] = b"EXED_CLEAR_SHIPS\0";
 const NEW_PART_NAME: &[u8] = b"EXED_NEW_PART\0";
+const SIMULATE_BATTLE_NAME: &[u8] = b"EXED_SIMULATE_BATTLE\0";
 
-/// Sensible menu grab-box size instead of the legacy 500x90 strip.
-const PANEL_SIZE: (f32, f32) = (230.0, 120.0);
+/// Sensible menu grab-box size instead of the legacy 500x90 strip (sized for four button rows).
+const PANEL_SIZE: (f32, f32) = (230.0, 180.0);
 /// Subtle translucent white fill showing the drag hitbox (ARGB, alpha ~19%).
 const DRAG_BOX_COLOR: u32 = 0x30ff_ffff;
 /// Screen-centre position of the menu panel (top-left area, 20 px from the left edge).
@@ -43,7 +44,7 @@ const BUTTON_WIDTH: f32 = 104.0;
 const BUTTON_HEIGHT: f32 = 26.0;
 const BUTTON_CENTER_X: f32 = -60.0;
 const EXTRA_BUTTON_CENTER_X: f32 = 60.0;
-const BUTTON_CENTERS_Y: [f32; 3] = [-19.0, 11.0, 41.0];
+const BUTTON_CENTERS_Y: [f32; 4] = [-19.0, 11.0, 41.0, 71.0];
 
 /// Style prefixes followed by the localized caption (which may carry its own markup/glossary).
 const TITLE_STYLE: &[u8] = b"{font=dinpro_18_med}{align=2}{color=4294967295}";
@@ -150,6 +151,8 @@ fn restyle() {
     let new_ship_caption = locale::localized_caption("NEW SHIP", Some("EXED_NEW_SHIP"));
     let clear_ships_caption = locale::localized_caption("CLEAR SHIPS", Some("EXED_CLEAR_SHIPS"));
     let new_part_caption = locale::localized_caption("NEW PART", Some("EXED_NEW_PART"));
+    let simulate_battle_caption =
+        locale::localized_caption("SIMULATE BATTLE", Some("EXED_SIMULATE_BATTLE"));
     build_extra_button(
         panel,
         NEW_SHIP_NAME,
@@ -170,6 +173,13 @@ fn restyle() {
         BUTTON_CENTERS_Y[2],
         "NEW PART",
         &new_part_caption,
+    );
+    build_extra_button(
+        panel,
+        SIMULATE_BATTLE_NAME,
+        BUTTON_CENTERS_Y[3],
+        "SIMULATE BATTLE",
+        &simulate_battle_caption,
     );
 }
 

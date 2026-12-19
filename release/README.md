@@ -59,3 +59,10 @@ Built on logdot's [Highfleet-Modloader](https://github.com/logdot/Highfleet-Modl
 [highfleet-rs](https://github.com/logdot/highfleet-rs).
 Manual GUI code is adapted from `hf_manual` (MIT, Copyright (c) 2026 Duumvir-hf); see `LICENSE.hf_manual`.
 Multi-joint fixes are merged from `hf_multi_joint` v1.1.0 (MIT, Copyright (c) 2026 Duumvir-hf).
+
+
+## Simulated battle
+
+The new **SIMULATE BATTLE** button in MAIN TOOLS starts the native extended-editor ESC town flow on the real Profile 1 save while loaded ships remain in the editor world.
+Before triggering, `Saves/Profile_1/profile.seria` is backed up to `Saves/Profile_1/profile.seria.hf_exted_bak`; the backup is restored and removed when you leave the town, return to the title menu, or on the next launch if the game was closed during the battle.
+Loaded ships can fall into the first town scene and be driven by the normal physics/AI; note that the town scene camera still uses the game's native ground-height behaviour.

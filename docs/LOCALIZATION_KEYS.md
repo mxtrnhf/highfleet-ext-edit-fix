@@ -200,6 +200,7 @@ and the legacy `EXED_*` alias.
 | Main tools button | `NEW_SHIP` | `EXED_NEW_SHIP` | `NEW SHIP` | `НОВЫЙ КОРАБЛЬ` |
 | Main tools button | `CLEAR_SHIPS` | `EXED_CLEAR_SHIPS` | `CLEAR SHIPS` | `ОЧИСТИТЬ ФЛОТ` |
 | Main tools button | `NEW_PART` | `EXED_NEW_PART` | `NEW PART` | `НОВАЯ ДЕТАЛЬ` |
+| Main tools button | `SIMULATE_BATTLE` | `EXED_SIMULATE_BATTLE` | `SIMULATE BATTLE` | `СИМУЛИРОВАТЬ БОЙ` |
 | Save/load board | `SAVE_SHIP` | `EXED_SAVE_SHIP` | `SAVE SHIP` | `СОХРАНИТЬ КОРАБЛЬ` |
 | Save/load board | `LOAD_SHIP` | `EXED_LOAD_SHIP` | `LOAD SHIP` | `ЗАГРУЗИТЬ КОРАБЛЬ` |
 | Manual buttons | `MANUAL_PREV` | `EXED_MANUAL_PREV` | `PREV` | `НАЗАД` |
