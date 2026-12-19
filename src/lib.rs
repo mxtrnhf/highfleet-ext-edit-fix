@@ -1,5 +1,4 @@
 mod actions;
-mod battle;
 mod captions;
 mod engine;
 mod image_ui;
@@ -43,13 +42,12 @@ const PROFILE_CTOR: usize = 0x140289530;
 const QUEUE_LEVEL: usize = 0x14025afd0;
 const CONSTRUCTOR_MODE: usize = 0x1403ef36a;
 const CURRENT_LEVEL: usize = 0x1403c13b0;
-pub(crate) const PENDING_LEVEL: usize = 0x1403c1390;
+const PENDING_LEVEL: usize = 0x1403c1390;
 const LEVEL_SCRIPT: usize = 0x1403c2b80;
 
 // All writes happen on the native game thread. The game owns its current
 // campaign profile; this pointer is only the native object allocated by us.
 static EDITOR_PROFILE: AtomicPtr<u8> = AtomicPtr::new(null_mut());
-static BATTLE_PROFILE: AtomicPtr<u8> = AtomicPtr::new(null_mut());
 static RETURNING: AtomicBool = AtomicBool::new(false);
 
 #[no_mangle]
@@ -60,7 +58,6 @@ unsafe extern "C" fn version(version: *const c_char) -> bool {
 
 #[no_mangle]
 extern "C" fn init() -> bool {
-    battle::recover_on_launch();
     // SAFETY: Modloader has accepted the executable version before init.
     match unsafe { install() } {
         Ok(()) => {
@@ -133,7 +130,6 @@ pub(crate) unsafe extern "C" fn exit_editor() -> bool {
 }
 
 unsafe extern "C" fn finish_title_menu() {
-    battle::on_title_menu();
     // SAFETY: Native title UI is being rebuilt after the editor teardown and
     // level deserialize. Use the native deleting destructor only for our
     // scratch Profile (same slot as the cache deletion at 0x14028aefd).
@@ -146,8 +142,6 @@ unsafe extern "C" fn finish_title_menu() {
         RETURNING.store(false, Relaxed);
         log::info!("hf_extended_editor: transient profile released");
     }
-    release_battle_profile();
-    battle::clear_tracked_ships();
     stats::save_on_exit();
     library_ui::cleanup();
     image_ui::cleanup();
@@ -169,33 +163,6 @@ extern "C" fn should_clone_held_item() -> bool {
 
 extern "C" fn transient_profile() -> *mut u8 {
     EDITOR_PROFILE.load(Relaxed)
-}
-
-/// Parks the transient editor profile so the native battle exit flow sees the real campaign
-/// profile and our session hooks stand down.
-pub(crate) fn park_profile_for_battle() -> bool {
-    let profile = EDITOR_PROFILE.swap(null_mut(), Relaxed);
-    if profile.is_null() {
-        return false;
-    }
-    BATTLE_PROFILE.store(profile, Relaxed);
-    log::info!("hf_extended_editor: transient editor profile parked for battle flow");
-    true
-}
-
-/// Releases the parked transient editor profile once the simulated town battle is over.
-pub(crate) fn release_battle_profile() {
-    let profile = BATTLE_PROFILE.swap(null_mut(), Relaxed);
-    if profile.is_null() {
-        return;
-    }
-    unsafe {
-        price::clear_edit();
-        let vtable = profile.cast::<*const usize>().read();
-        let destroy: unsafe extern "C" fn(*mut u8, u32) = transmute(vtable.read());
-        destroy(profile, 1);
-    }
-    log::info!("hf_extended_editor: parked battle profile released");
 }
 
 unsafe extern "C" fn handle_click(gui: usize, button: u32) -> bool {
@@ -381,7 +348,6 @@ fn glossary_position_prelude(callback: usize) -> Vec<u8> {
 }
 
 unsafe extern "C" fn load_level() -> bool {
-    battle::on_level_load();
     // The older community shortcut copies EditorExtended over Credits.
     // Restore the native script only for that exact pair; never touch the file.
     if native_string_is(PENDING_LEVEL, c"Credits.seria")
@@ -390,9 +356,7 @@ unsafe extern "C" fn load_level() -> bool {
         menu::assign_string(LEVEL_SCRIPT, b"SCR_CREDITS");
     }
     let load: unsafe extern "C" fn() -> bool = transmute(0x1402d4270usize);
-    let ok = load();
-    battle::on_level_loaded();
-    ok
+    load()
 }
 
 unsafe extern "C" fn close_phase_three() -> bool {
@@ -814,38 +778,6 @@ unsafe fn install() -> patchy::Result {
     } else {
         log::error!(
             "hf_extended_editor: COUPLINGS drag-sync site {drag_site:#x} bytes differ or unreadable; slot-pin drags will not persist"
-        );
-    }
-    // Remember ship designs loaded by SAVE/LOAD during an editor session so SIMULATE BATTLE can
-    // respawn them in the town scene after City.seria replaces the editor world.
-    let volume_site = 0x1_4022_5c00usize;
-    let volume_stolen = [0x48, 0x89, 0x5c, 0x24, 0x08];
-    let volume_site_ok = mem::readable(volume_site, volume_stolen.len())
-        && unsafe {
-            std::slice::from_raw_parts(volume_site as *const u8, volume_stolen.len())
-                == volume_stolen
-        };
-    if volume_site_ok {
-        patches.detour_trampoline(volume_site, volume_stolen.len(), |site| {
-            let mut code = Trampoline::new();
-            code.call(CallBridge {
-                callback: battle::on_volume_load as *const (),
-                incoming_stack: StackAlignment::Offset8,
-                flags: FlagPolicy::Preserve,
-                keep_return: KeepReturn::Neither,
-                before_call: &[],
-                after_call: &[],
-            });
-            site.replay_verbatim(&mut code);
-            site.resume(&mut code);
-            Ok(code)
-        })?;
-        log::info!(
-            "hf_extended_editor: ship-load tracking hook installed at {volume_site:#x} (Volume_LoadAndRecenter)"
-        );
-    } else {
-        log::error!(
-            "hf_extended_editor: ship-load tracking site {volume_site:#x} bytes differ or unreadable; SIMULATE BATTLE will not respawn tracked ships"
         );
     }
     price::install(&mut patches)?;

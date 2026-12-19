@@ -25,7 +25,7 @@ const PARTS_BACKUP_PATH: &str = "Libraries/parts.seria.exted.bak";
 ///
 /// Called by the patched call site on the game thread with the live library pointer and path.
 pub(crate) unsafe fn serialize_parts(library: usize, path: *const c_char) {
-    if !crate::session_active() && !crate::battle::protects_library() {
+    if !crate::session_active() {
         let serialize: unsafe extern "C" fn(usize, *const c_char) -> bool =
             unsafe { std::mem::transmute(SERIALIZE_TO_FILE) };
         // SAFETY: the call site passes the native library pointer and path unchanged.
