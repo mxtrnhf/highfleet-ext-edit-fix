@@ -45,15 +45,10 @@ const BUTTON_HEIGHT: f32 = 26.0;
 const BUTTON_CENTER_X: f32 = -60.0;
 const EXTRA_BUTTON_CENTER_X: f32 = 60.0;
 const BUTTON_CENTERS_Y: [f32; 4] = [-19.0, 11.0, 41.0, 71.0];
-/// Bottom SIMULATE BATTLE row spans both columns from the left edge of the left column to the
-/// right edge of the right column (2*104 + 16px column gap = 224px, centred at 0).
-const FULL_BUTTON_WIDTH: f32 = 224.0;
-const FULL_BUTTON_CENTER_X: f32 = 0.0;
 
 /// Style prefixes followed by the localized caption (which may carry its own markup/glossary).
 const TITLE_STYLE: &[u8] = b"{font=dinpro_18_med}{align=2}{color=4294967295}";
 const BUTTON_STYLE: &[u8] = b"{font=dinpro_14_reg}{align=2}{max=100}{color=4294967295}";
-const FULL_BUTTON_STYLE: &[u8] = b"{font=dinpro_14_reg}{align=2}{max=220}{color=4294967295}";
 const TITLE_FONT: &[u8] = b"dinpro_18_med\0";
 const BUTTON_FONT: &[u8] = b"dinpro_14_reg\0";
 
@@ -161,9 +156,6 @@ fn restyle() {
     build_extra_button(
         panel,
         NEW_SHIP_NAME,
-        EXTRA_BUTTON_CENTER_X,
-        BUTTON_WIDTH,
-        BUTTON_STYLE,
         BUTTON_CENTERS_Y[0],
         "NEW SHIP",
         &new_ship_caption,
@@ -171,9 +163,6 @@ fn restyle() {
     build_extra_button(
         panel,
         CLEAR_SHIPS_NAME,
-        EXTRA_BUTTON_CENTER_X,
-        BUTTON_WIDTH,
-        BUTTON_STYLE,
         BUTTON_CENTERS_Y[1],
         "CLEAR SHIPS",
         &clear_ships_caption,
@@ -181,9 +170,6 @@ fn restyle() {
     build_extra_button(
         panel,
         NEW_PART_NAME,
-        EXTRA_BUTTON_CENTER_X,
-        BUTTON_WIDTH,
-        BUTTON_STYLE,
         BUTTON_CENTERS_Y[2],
         "NEW PART",
         &new_part_caption,
@@ -191,28 +177,15 @@ fn restyle() {
     build_extra_button(
         panel,
         SIMULATE_BATTLE_NAME,
-        FULL_BUTTON_CENTER_X,
-        FULL_BUTTON_WIDTH,
-        FULL_BUTTON_STYLE,
         BUTTON_CENTERS_Y[3],
         "SIMULATE BATTLE",
         &simulate_battle_caption,
     );
 }
 
-/// Builds one of the new main-tools buttons as a native focusable/clickable child with a stable
-/// identifier and a localized rich-label caption.
-#[allow(clippy::too_many_arguments)]
-fn build_extra_button(
-    panel: usize,
-    name: &[u8],
-    center_x: f32,
-    width: f32,
-    style: &[u8],
-    center_y: f32,
-    label: &str,
-    caption: &[u8],
-) {
+/// Builds one of the new right-column main-tools buttons. Their click functions are not wired yet:
+/// they only exist as native focusable/clickable buttons with stable identifiers.
+fn build_extra_button(panel: usize, name: &[u8], center_y: f32, label: &str, caption: &[u8]) {
     if engine::find(name) != 0 {
         return;
     }
@@ -222,9 +195,9 @@ fn build_extra_button(
             &RootSpec {
                 name,
                 markup: b"\0",
-                width,
+                width: BUTTON_WIDTH,
                 height: BUTTON_HEIGHT,
-                position: (center_x, center_y),
+                position: (EXTRA_BUTTON_CENTER_X, center_y),
                 stage: 0,
                 font: BUTTON_FONT,
                 scale: 1.0,
@@ -253,8 +226,8 @@ fn build_extra_button(
         mem::write::<f32>(gui + engine::GUI_TEXT_SHIFT_Y, 5.0);
     }
     engine::gui_load(gui);
-    let mut markup = Vec::with_capacity(style.len() + caption.len());
-    markup.extend_from_slice(style);
+    let mut markup = Vec::with_capacity(BUTTON_STYLE.len() + caption.len());
+    markup.extend_from_slice(BUTTON_STYLE);
     markup.extend_from_slice(caption);
     // SAFETY: gui is a live editor element on the game thread.
     unsafe { engine::relayout_markup_with_glossary(gui, &markup) };
@@ -440,14 +413,5 @@ mod tests {
     fn printable_escapes_non_printable_bytes() {
         assert_eq!(printable(b"AB"), "AB");
         assert_eq!(printable(&[0, 0xff]), "\\x00\\xff");
-    }
-
-    #[test]
-    fn battle_button_spans_both_main_tools_columns() {
-        let left_edge = BUTTON_CENTER_X - BUTTON_WIDTH * 0.5;
-        let right_edge = EXTRA_BUTTON_CENTER_X + BUTTON_WIDTH * 0.5;
-        assert!((FULL_BUTTON_WIDTH - (right_edge - left_edge)).abs() < 0.01);
-        assert!((FULL_BUTTON_CENTER_X - (left_edge + right_edge) * 0.5).abs() < 0.01);
-        assert!(FULL_BUTTON_WIDTH <= PANEL_SIZE.0 - 6.0);
     }
 }
