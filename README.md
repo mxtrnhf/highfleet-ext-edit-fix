@@ -27,6 +27,9 @@ In Extended Editor, select one part and edit **OL Price** in its properties.
 Press **Enter** to save to `Libraries/OL.seria`, or **Escape** to cancel.
 This price applies to the entire part type. If a save fails, check the
 Modloader log.
+The price caption now updates its generated label instead of drawing a second native caption over it, so activating the field no longer garbles its text.
+In the RESOURCES list, the row **+** icon appends the resource id currently in the RESOURCE field (hull `10` when the field is empty) and the **-** icon removes that row.
+Resource list changes are written to `Libraries/OL.seria` when leaving the editor.
 
 This DLL also includes the merged `hf_multi_joint` v1.1.0 fixes, so a hull block can carry several
 gimballed parts (engines, guns, legs) and every attached part counts as connected to the power

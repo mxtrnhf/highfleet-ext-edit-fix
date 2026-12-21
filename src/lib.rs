@@ -780,6 +780,7 @@ unsafe fn install() -> patchy::Result {
             "hf_extended_editor: COUPLINGS drag-sync site {drag_site:#x} bytes differ or unreadable; slot-pin drags will not persist"
         );
     }
+    stats::install(&mut patches)?;
     price::install(&mut patches)?;
     // Merged hf_multi_joint v1.1.0: per-slot mount rules + power-grid connectivity.
     multi_joint::install(&mut patches);

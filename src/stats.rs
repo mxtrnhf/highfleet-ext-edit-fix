@@ -11,8 +11,11 @@ use std::fs::{self, OpenOptions};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-use crate::engine;
-use crate::mem;
+use patchy::{
+    CallBridge, Condition, FlagPolicy, KeepReturn, PatchSession, StackAlignment, Trampoline,
+};
+
+use crate::{aligned_call, engine, mem, session_active};
 
 const GET_STATS: usize = 0x1_4028_1e00;
 const GET_PART_INDEX: usize = 0x1_4028_1cc0;
@@ -26,6 +29,18 @@ const SELECTED_BODIES: usize = 0x1_400d_b090;
 const COMMIT_PROPERTY_EDIT: usize = 0x1_4015_a600;
 const OBJECTS_LIBRARY: usize = 0x1_43a_1c428;
 const SERIALIZE_TO_FILE: usize = 0x1_4024_e3e0;
+const LIST_MINI_DISPATCH_CALL: usize = 0x1_4012_f442;
+const LIST_MINI_DISPATCH: usize = 0x1_4014_04b0;
+/// `ADD RBX, 0xa40` in `GUI_ClickFunc`'s `GL_LIST_MINI` negative-value (empty row / `+`) branch.
+const LIST_MINI_ADD_SITE: usize = 0x1_4012_f343;
+const CLICK_FUNC_END: usize = 0x1_4013_e3fe;
+const LAST_SELECTED_BODY: usize = 0x1_400d_b0b0;
+/// Native `CVec<int>::insert` (`VectorStride4_InsertValue`): appends one 4-byte element using
+/// the game's vector allocator and growth rule.
+const INT_VECTOR_INSERT_VALUE: usize = 0x1_4001_27f0;
+/// Hull resource id used as the default entry when the RESOURCE field is empty.
+const DEFAULT_RESOURCE_ID: i32 = 10;
+const GUI_VALUE_STR: usize = 0xa60;
 
 /// `Body::part_index`, the bounds-checked index into the `Stats*` table.
 const BODY_STATS_INDEX: usize = 0x188;
@@ -34,9 +49,10 @@ const BODY_OID: usize = 0x190;
 /// `Stats` allocation size and `m_oid` (`EscadraName`) offset.
 const STATS_SIZE: usize = 0x188;
 const STATS_OID: usize = 0x48;
-/// `Stats.m_resources` vector (`begin`, `end`).
+/// `Stats.m_resources` vector (`begin`, `end`, `capacity`).
 const STATS_RESOURCES_BEGIN: usize = 0x98;
 const STATS_RESOURCES_END: usize = 0xa0;
+const STATS_RESOURCES_CAPACITY: usize = 0xa8;
 
 const GUI_CODE_MASK_OFFSET: usize = 0x28;
 const GUI_CODE_MASK: u32 = 0x4000f;
@@ -652,6 +668,304 @@ fn resource_list_selection() -> Option<usize> {
     (selected >= 0).then_some(selected as usize)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ResourceAction {
+    Add,
+    Remove(usize),
+}
+
+/// Maps a RESOURCES mini-button row index to appending a row (`+` on the empty slot after the
+/// vector) or removing an existing vector element (`-` on a populated row).
+fn resource_action(index: i32, count: usize) -> Option<ResourceAction> {
+    let index = usize::try_from(index).ok()?;
+    Some(if index < count {
+        ResourceAction::Remove(index)
+    } else {
+        ResourceAction::Add
+    })
+}
+
+fn resource_bounds(stats: usize) -> Option<(usize, usize, usize)> {
+    let begin = mem::pointer(stats + STATS_RESOURCES_BEGIN);
+    let end = mem::pointer(stats + STATS_RESOURCES_END);
+    let capacity = mem::pointer(stats + STATS_RESOURCES_CAPACITY);
+    if begin == 0 && end == 0 && capacity == 0 {
+        return Some((0, 0, 0));
+    }
+    if begin == 0
+        || end < begin
+        || capacity < end
+        || begin & 3 != 0
+        || (end - begin) & 3 != 0
+        || !mem::readable(begin, end - begin)
+    {
+        return None;
+    }
+    Some((begin, end, capacity))
+}
+
+struct ResourceTarget {
+    stats: usize,
+    begin: usize,
+    end: usize,
+    capacity: usize,
+    count: usize,
+}
+
+/// SAFETY: Resolves the last selected Body's live Stats and validated `m_resources` vector.
+unsafe fn resource_target() -> Option<ResourceTarget> {
+    let stats = unsafe { last_selected_stats() }?;
+    let (begin, end, capacity) = resource_bounds(stats)?;
+    Some(ResourceTarget {
+        stats,
+        begin,
+        end,
+        capacity,
+        count: (end - begin) / 4,
+    })
+}
+
+/// SAFETY: Called on the game thread from the RESOURCES list `-` icon click.
+unsafe fn handle_resource_remove(list: usize, index: usize) {
+    let Some(target) = (unsafe { resource_target() }) else {
+        log::warn!(
+            "hf_extended_editor: RESOURCES list remove found no selected Body/Stats or invalid vector (index={index})"
+        );
+        return;
+    };
+    if index >= target.count {
+        log::warn!(
+            "hf_extended_editor: RESOURCES list remove ignored out-of-range index {index} (count={})",
+            target.count
+        );
+        return;
+    }
+    let stats = target.stats;
+    let tail_start = target.begin + (index + 1) * 4;
+    let tail_bytes = target.end - tail_start;
+    if tail_bytes > 0 {
+        // SAFETY: both ranges are inside the readable m_resources allocation and overlap.
+        unsafe {
+            std::ptr::copy(
+                tail_start as *const u8,
+                (target.begin + index * 4) as *mut u8,
+                tail_bytes,
+            )
+        };
+    }
+    // SAFETY: Stats+0xa0 is the live end pointer of the validated m_resources vector.
+    unsafe { mem::write::<usize>(stats + STATS_RESOURCES_END, target.end - 4) };
+    let selected = mem::i32_or(list + GUI_LIST_SELECTED, -1);
+    let new_count = target.count - 1;
+    if selected >= 0 && selected as usize >= new_count {
+        let next = if new_count == 0 {
+            -1
+        } else {
+            (new_count - 1) as i32
+        };
+        // SAFETY: list is the live ED_PROP_RESOURCES List clicked through its mini icon.
+        unsafe { mem::write::<i32>(list + GUI_LIST_SELECTED, next) };
+    }
+    DIRTY.store(true, Relaxed);
+    log::info!(
+        "hf_extended_editor: removed resource index {index} from Stats 0x{stats:x}; {} entr{} remain",
+        new_count,
+        if new_count == 1 { "y" } else { "ies" }
+    );
+}
+
+/// SAFETY: Called on the game thread from the RESOURCES list `+` icon click.
+unsafe fn handle_resource_add() {
+    let Some(target) = (unsafe { resource_target_or_create() }) else {
+        log::warn!(
+            "hf_extended_editor: RESOURCES list add could not resolve or create a Stats record for the selected Body"
+        );
+        return;
+    };
+    let stats = target.stats;
+    let count = target.count;
+    if target.begin != 0 && target.capacity < target.end {
+        log::warn!("hf_extended_editor: Stats 0x{stats:x} m_resources capacity is invalid");
+        return;
+    }
+    let resource_id = (unsafe { resource_field_value() }).unwrap_or(DEFAULT_RESOURCE_ID);
+    let mut value = resource_id;
+    let insert: unsafe extern "C" fn(usize, usize, usize) -> usize =
+        unsafe { std::mem::transmute(INT_VECTOR_INSERT_VALUE) };
+    // SAFETY: Stats+0x98 is the validated CVec<int> header; insert at end with the game's own
+    // `VectorStride4_InsertValue` grows/reallocates it through the normal vector allocator.
+    let slot = unsafe {
+        insert(
+            stats + STATS_RESOURCES_BEGIN,
+            target.end,
+            (&mut value as *mut i32) as usize,
+        )
+    };
+    if slot == 0 {
+        log::warn!("hf_extended_editor: Stats 0x{stats:x} m_resources append returned null");
+        return;
+    }
+    DIRTY.store(true, Relaxed);
+    log::info!(
+        "hf_extended_editor: appended resource id {resource_id} at index {count} on Stats 0x{stats:x}; {} entries now",
+        count + 1
+    );
+}
+
+/// Reads the integer currently shown/typed in `ED_PROP_RESOURCE`; empty or non-numeric text
+/// falls back to the default hull id.
+unsafe fn resource_field_value() -> Option<i32> {
+    let gui = engine::find(b"ED_PROP_RESOURCE\0");
+    if gui == 0 {
+        return None;
+    }
+    let bytes = engine::read_escadra_bytes(gui + GUI_VALUE_STR)?;
+    let text = std::str::from_utf8(&bytes).ok()?.trim();
+    let value = text.parse::<i32>().ok()?;
+    (value >= 0).then_some(value)
+}
+
+/// SAFETY: Resolves the last selected Body's Stats, linking/creating its OL.seria record when
+/// the Body still has no Stats link (e.g. a freshly created NEW PART body).
+unsafe fn resource_target_or_create() -> Option<ResourceTarget> {
+    if let Some(target) = unsafe { resource_target() } {
+        return Some(target);
+    }
+    let body = (unsafe { last_selected_body() })?;
+    let old_index = mem::i32_or(body + BODY_STATS_INDEX, -1);
+    if old_index >= 0 {
+        return None;
+    }
+    let state = [BodyState {
+        body,
+        old_index,
+        old_stats: 0,
+    }];
+    // SAFETY: body is the live selected editor Body; ensure_stats_records links to an existing
+    // Stats record for its current oid or creates one, matching the property-commit path.
+    unsafe { ensure_stats_records(&state) };
+    unsafe { resource_target() }
+}
+
+/// SAFETY: Called on the game thread from a positive-index GL_LIST_MINI click.
+unsafe fn handle_resource_mini(list: usize, index: f32) {
+    let raw_index = index as i32;
+    let Some(action) = resource_action(raw_index, usize::MAX) else {
+        log::warn!("hf_extended_editor: RESOURCES list action ignored invalid index {index}");
+        return;
+    };
+    match action {
+        ResourceAction::Remove(index) => unsafe { handle_resource_remove(list, index) },
+        ResourceAction::Add => unsafe { handle_resource_add() },
+    }
+}
+
+/// SAFETY: Called from `GUI_ClickFunc`'s empty-row/mini-negative branch at `0x14012f343`.
+/// Positive-index mini clicks (`-`) use `list_mini_dispatch` at `0x14012f442`.
+pub(crate) unsafe extern "C" fn list_mini_add(list: usize) -> bool {
+    if session_active() && list != 0 && engine::name_of(list) == "ED_PROP_RESOURCES" {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // SAFETY: called on the game thread with the live list pointer from GUI_ClickFunc.
+            unsafe { handle_resource_add() }
+        }));
+        if result.is_err() {
+            log::error!("hf_extended_editor: panic while adding a RESOURCES list entry");
+        }
+        return true;
+    }
+    false
+}
+
+/// SAFETY: Reads the editor's last selected Body on the game thread.
+unsafe fn last_selected_body() -> Option<usize> {
+    let last: unsafe extern "C" fn() -> usize = unsafe { std::mem::transmute(LAST_SELECTED_BODY) };
+    let body = unsafe { last() };
+    if body == 0
+        || !mem::readable(body + BODY_STATS_INDEX, 4)
+        || !mem::readable(body + GUI_CODE_MASK_OFFSET, 4)
+    {
+        return None;
+    }
+    (mem::u32_or(body + GUI_CODE_MASK_OFFSET, 0) & GUI_CODE_MASK == 0x0f).then_some(body)
+}
+
+/// SAFETY: Reads the editor's last selected Body and its live Stats record on the game thread.
+unsafe fn last_selected_stats() -> Option<usize> {
+    let body = unsafe { last_selected_body() }?;
+    let index = mem::i32_or(body + BODY_STATS_INDEX, -1);
+    if index < 0 {
+        return None;
+    }
+    let get_stats: unsafe extern "C" fn(i32) -> usize = unsafe { std::mem::transmute(GET_STATS) };
+    // SAFETY: GetStats bounds-checks the part index and returns null for invalid ones.
+    let stats = unsafe { get_stats(index) };
+    (stats != 0 && mem::readable(stats, STATS_SIZE)).then_some(stats)
+}
+
+/// Replacement for `GUI_ClickFunc`'s call to `ClickFunc_ListMiniDispatch` at `0x14012f442`.
+/// Native dispatch handles ELOGICS/IMAGE_SPRITES/SUB_LIST only, so the RESOURCES `+`/`-` icons
+/// were dead; handle that list here and forward every other list to the original routine.
+pub(crate) unsafe extern "C" fn list_mini_dispatch(
+    ctx: usize,
+    list: usize,
+    unused: usize,
+    index: f32,
+) {
+    if session_active() && list != 0 && engine::name_of(list) == "ED_PROP_RESOURCES" {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // SAFETY: called on the game thread from GUI_ClickFunc with the live list click args.
+            unsafe { handle_resource_mini(list, index) }
+        }));
+        if result.is_err() {
+            log::error!("hf_extended_editor: panic while handling a RESOURCES list click");
+        }
+        return;
+    }
+    let original: unsafe extern "C" fn(usize, usize, usize, f32) =
+        unsafe { std::mem::transmute(LIST_MINI_DISPATCH) };
+    // SAFETY: forwards the original untouched arguments to the native list mini dispatcher.
+    unsafe { original(ctx, list, unused, index) };
+}
+
+/// Installs the RESOURCES `+`/`-` list-mini hooks.
+///
+/// # Safety
+///
+/// Must run once during mod initialization on the game thread before the patched screen opens.
+pub(crate) unsafe fn install(patches: &mut PatchSession) -> patchy::Result {
+    // SAFETY: verified Steam 1.163 call site with the live list mini dispatch arguments.
+    patches.patch_call(
+        LIST_MINI_DISPATCH_CALL,
+        5,
+        aligned_call(list_mini_dispatch as *const (), patchy::KeepReturn::Neither),
+    )?;
+    // The `+` row mini has norm value -1 and takes GUI_ClickFunc's negative branch
+    // (`0x14012f315..`), which only handles ED_PROP_ELOGICS and ED_IMAGE_SPRITES before
+    // returning. Hook ADD RBX,0xa40 so ED_PROP_RESOURCES adds its resource entry there.
+    patches.detour_trampoline(LIST_MINI_ADD_SITE, 7, |site| {
+        let mut code = Trampoline::new();
+        let handled = code.new_label();
+        code.call(CallBridge {
+            callback: list_mini_add as *const (),
+            incoming_stack: StackAlignment::Aligned16,
+            flags: FlagPolicy::KeepProduced,
+            keep_return: KeepReturn::Rax,
+            before_call: &[0x48, 0x89, 0xd9], // mov rcx, rbx (list pointer)
+            after_call: &[0x84, 0xc0],        // test al, al (bool return in AL)
+        })
+        .jump_if(Condition::NotEqual, handled);
+        site.replay_verbatim(&mut code);
+        site.resume(&mut code);
+        code.bind(handled)?;
+        code.relative_jump(CLICK_FUNC_END);
+        Ok(code)
+    })?;
+    log::info!(
+        "hf_extended_editor: RESOURCES list mini dispatch hooked at {LIST_MINI_DISPATCH_CALL:#x} and {LIST_MINI_ADD_SITE:#x}"
+    );
+    Ok(())
+}
+
 /// Writes the live `Stats` table to `Libraries/OL.seria` if a property edit changed it.
 pub(crate) fn save_on_exit() {
     if !DIRTY.swap(false, Relaxed) {
@@ -706,6 +1020,16 @@ fn write_ol_seria() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resource_mini_index_selects_add_or_remove() {
+        assert_eq!(resource_action(0, 2), Some(ResourceAction::Remove(0)));
+        assert_eq!(resource_action(1, 2), Some(ResourceAction::Remove(1)));
+        assert_eq!(resource_action(2, 2), Some(ResourceAction::Add));
+        assert_eq!(resource_action(4, 2), Some(ResourceAction::Add));
+        assert_eq!(resource_action(0, 0), Some(ResourceAction::Add));
+        assert_eq!(resource_action(-1, 2), None);
+    }
 
     #[test]
     fn every_panel_stats_identifier_maps_to_one_field() {

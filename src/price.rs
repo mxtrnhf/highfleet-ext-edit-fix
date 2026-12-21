@@ -12,7 +12,7 @@ use highfleet::{
 };
 use patchy::{KeepReturn, PatchSession, StackAlignment, Trampoline};
 
-use crate::{aligned_call, menu, native_string_is, session_active, RETURNING};
+use crate::{aligned_call, menu, native_string_is, prop_ui, session_active, RETURNING};
 
 const SELECTION_BEGIN: usize = 0x1403ef3d0;
 const SELECTION_END: usize = 0x1403ef3d8;
@@ -116,6 +116,14 @@ unsafe extern "C" fn label_row(control: usize) {
     }
 }
 
+/// Updates the generated PROPERTIES caption label once the accordion has moved the native
+/// caption out of `GUI_TEXT`; builder-time writes stay in `GUI_TEXT` for `prop_ui` to capture.
+unsafe fn set_caption(control: usize, text: &[u8]) {
+    if !prop_ui::set_field_caption(PRICE_FIELD, text) {
+        menu::assign_string(control + offset_of!(Gui, text), text);
+    }
+}
+
 unsafe extern "C" fn display_price(body: usize) -> i32 {
     if !session_active() {
         // SAFETY: This replaces the original GetValue call in just the price row.
@@ -136,9 +144,9 @@ unsafe extern "C" fn begin_edit() {
     if control == 0 || !native_string_is(control + menu::IDENTIFIER, PRICE_FIELD) {
         return;
     }
-    label_row(control);
+    set_caption(control, b"OL PRICE");
     let Some((target, price)) = selected_target() else {
-        menu::assign_string(control + offset_of!(Gui, text), b"SELECT ONE PART");
+        set_caption(control, b"SELECT ONE PART");
         return;
     };
     let original_price = price.read();
@@ -182,11 +190,11 @@ unsafe extern "C" fn finish_edit(control: usize, key: u32) {
     match save_price(control, edit) {
         Ok(changed) => {
             if changed {
-                menu::assign_string(control + offset_of!(Gui, text), b"OL PRICE SAVED");
+                set_caption(control, b"OL PRICE SAVED");
             }
         }
         Err(error) => {
-            menu::assign_string(control + offset_of!(Gui, text), b"OL PRICE: ERROR");
+            set_caption(control, b"OL PRICE: ERROR");
             log::warn!("hf_extended_editor: OL price not saved: {error}");
         }
     }

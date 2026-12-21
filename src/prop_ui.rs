@@ -1098,12 +1098,7 @@ fn build_field_caption(
         mem::write::<i32>(gui + engine::GUI_ALIGN, 0);
         mem::write::<f32>(gui + engine::GUI_TEXT_SHIFT_X, 0.0);
     }
-    let mut markup = format!(
-        "{{font={font_name}}}{{align=0}}{{color={}}}",
-        0xff00_0000 | font_color
-    )
-    .into_bytes();
-    markup.extend_from_slice(caption);
+    let markup = field_caption_markup(field, caption);
     // SAFETY: gui is a live child element on the game thread.
     unsafe { engine::layout_markup(gui, &markup) };
     let text_height = engine::text_height(gui);
@@ -1111,6 +1106,59 @@ fn build_field_caption(
     unsafe { mem::write::<f32>(gui + engine::GUI_TEXT_SHIFT_Y, shift_y) };
     raise_glossary_children(gui);
     Some(gui)
+}
+
+fn field_caption_markup(field: usize, caption: &[u8]) -> Vec<u8> {
+    let raw_font = engine::read_escadra_bytes(field + engine::GUI_FONT).unwrap_or_default();
+    let font_name = String::from_utf8_lossy(&raw_font)
+        .trim_end_matches('\0')
+        .to_string();
+    let font_name = if font_name.is_empty() {
+        "dinpro_14_reg".to_string()
+    } else {
+        font_name
+    };
+    let font_color = mem::u32_or(field + GUI_FONT_COLOR, 0x00ff_ffff) & 0x00ff_ffff;
+    let mut markup = format!(
+        "{{font={font_name}}}{{align=0}}{{color={}}}",
+        0xff00_0000 | font_color
+    )
+    .into_bytes();
+    markup.extend_from_slice(caption);
+    markup
+}
+
+/// Replaces one generated field caption (for fields whose native `GUI_TEXT` was moved into an
+/// `EXED_PROP_CAP_*` rich label) and re-lays out the panel so the caption keeps its left gap.
+pub(crate) fn set_field_caption(id: &CStr, caption: &[u8]) -> bool {
+    let mut guard = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(state) = guard.as_mut() else {
+        return false;
+    };
+    let Some(index) = FIELDS.iter().position(|spec| spec.id == id) else {
+        return false;
+    };
+    let field = state.fields.get(index).copied().unwrap_or(0);
+    let gui = state.captions.get(index).copied().unwrap_or(0);
+    if field == 0 || gui == 0 || !mem::readable(gui, 8) {
+        return false;
+    }
+    let markup = field_caption_markup(field, caption);
+    unsafe {
+        mem::write::<i32>(gui + engine::GUI_ALIGN, 0);
+        mem::write::<f32>(gui + engine::GUI_TEXT_SHIFT_X, 0.0);
+    }
+    clear_glossary_children(gui);
+    // SAFETY: gui is a live generated caption label on the game thread.
+    unsafe { engine::layout_markup(gui, &markup) };
+    let text_height = engine::text_height(gui);
+    let shift_y = ((FIELDS[index].h - text_height) * 0.5).max(0.0);
+    unsafe { mem::write::<f32>(gui + engine::GUI_TEXT_SHIFT_Y, shift_y) };
+    raise_glossary_children(gui);
+    apply_layout_state(state);
+    true
 }
 
 fn build_child_element(
