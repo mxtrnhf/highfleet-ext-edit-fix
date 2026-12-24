@@ -1,5 +1,5 @@
-//! GEOMETRY panel additions: selected mesh point index, body-local point coordinate editing and
-//! an on-click polygon area/perimeter readout.
+//! GEOMETRY panel additions: selected mesh point index, body-local point coordinate editing,
+//! an on-click polygon area/perimeter readout and a two-index distance calculator.
 //!
 //! Mesh vertices live in `Body+0x1b8 -> Mesh` (`+0x48` vertices, `+0x50` count) in body-local
 //! coordinates, the same values `parts.seria` serializes. `ED_MESH_PIN` widgets are the
@@ -74,6 +74,10 @@ const COORD_Y: f32 = -110.0;
 const MEASURE_Y: f32 = -72.0;
 const AREA_Y: f32 = -38.0;
 const PERIM_Y: f32 = -14.0;
+const DIST_SECTION_Y: f32 = 16.0;
+const DIST_INPUT_Y: f32 = 46.0;
+const DIST_BTN_Y: f32 = 84.0;
+const DIST_RESULT_Y: f32 = 120.0;
 const CAPTION_W: f32 = 28.0;
 const FIELD_W: f32 = 124.0;
 const FIELD_H: f32 = 26.0;
@@ -81,6 +85,12 @@ const X_CAPTION_X: f32 = -162.0;
 const X_FIELD_X: f32 = -81.0;
 const Y_CAPTION_X: f32 = 33.0;
 const Y_FIELD_X: f32 = 114.0;
+const INDEX_CAPTION_W: f32 = 74.0;
+const INDEX_FIELD_W: f32 = 80.0;
+const INDEX_1_CAPTION_X: f32 = -138.0;
+const INDEX_1_FIELD_X: f32 = -56.0;
+const INDEX_2_CAPTION_X: f32 = 53.0;
+const INDEX_2_FIELD_X: f32 = 135.0;
 const MEASURE_BTN_W: f32 = 260.0;
 const MEASURE_BTN_H: f32 = 30.0;
 const MEASURE_BTN_X: f32 = -100.0;
@@ -93,11 +103,16 @@ struct State {
     measure_button: usize,
     area_label: usize,
     perim_label: usize,
+    index1_field: usize,
+    index2_field: usize,
+    distance_button: usize,
+    distance_label: usize,
     last_body: usize,
     last_selected: Option<usize>,
     point_key: Vec<u8>,
     area_key: Vec<u8>,
     perim_key: Vec<u8>,
+    distance_key: Vec<u8>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -310,9 +325,41 @@ pub(crate) fn area_in_blocks(area_units: f32) -> f32 {
     area_units / (MESH_UNIT * MESH_UNIT)
 }
 
+/// Native panel pixels per block (`25 px` is approximately 1 block).
+pub(crate) const PIXELS_PER_BLOCK: f32 = 25.0;
+
+/// Block-unit length from a mesh-unit length (distance or perimeter).
+pub(crate) fn length_in_blocks(length_units: f32) -> f32 {
+    length_units / MESH_UNIT
+}
+
 /// Block-unit perimeter from mesh-unit perimeter.
 pub(crate) fn perimeter_in_blocks(perimeter_units: f32) -> f32 {
-    perimeter_units / MESH_UNIT
+    length_in_blocks(perimeter_units)
+}
+
+/// Native panel pixel length from a mesh-unit length (`25 px` per block).
+pub(crate) fn length_in_pixels(length_units: f32) -> f32 {
+    length_in_blocks(length_units) * PIXELS_PER_BLOCK
+}
+
+/// Native panel square-pixel area from a mesh-unit area (`25 px` per block).
+pub(crate) fn area_in_pixels2(area_units: f32) -> f32 {
+    area_in_blocks(area_units) * PIXELS_PER_BLOCK * PIXELS_PER_BLOCK
+}
+
+/// Euclidean distance between two mesh points in mesh units.
+pub(crate) fn point_distance(a: [f32; 2], b: [f32; 2]) -> f32 {
+    let dx = b[0] as f64 - a[0] as f64;
+    let dy = b[1] as f64 - a[1] as f64;
+    (dx * dx + dy * dy).sqrt() as f32
+}
+
+/// Parses a non-negative decimal mesh point index from a text field's bytes.
+pub(crate) fn parse_mesh_index(bytes: &[u8]) -> Option<usize> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let text = text.trim_matches(|c: char| c.is_ascii_whitespace() || c == '\0');
+    text.parse::<usize>().ok()
 }
 
 /// Absolute polygon area in mesh units squared (shoelace formula).
@@ -399,13 +446,19 @@ fn handle_click_inner(element: usize, button: u32) -> bool {
     if state.panel == 0 || engine::state(state.panel) != Some(2) {
         return false;
     }
-    if element != state.measure_button {
-        return false;
+    if element == state.measure_button {
+        if button == 1 {
+            measure_mesh(state);
+        }
+        return true;
     }
-    if button == 1 {
-        measure_mesh(state);
+    if element == state.distance_button {
+        if button == 1 {
+            measure_distance(state);
+        }
+        return true;
     }
-    true
+    false
 }
 
 /// Computes area and perimeter once for a GEOMETRY button click (never per frame).
@@ -415,20 +468,26 @@ fn measure_mesh(state: &mut State) {
     let area = polygon_area(&points);
     let perimeter = polygon_perimeter(&points);
     let area_blocks = area_in_blocks(area);
+    let area_px2 = area_in_pixels2(area);
     let perimeter_blocks = perimeter_in_blocks(perimeter);
+    let perimeter_px = length_in_pixels(perimeter);
 
     let area_word = cap("AREA", "EXED_MESH_AREA");
     let perimeter_word = cap("PERIMETER", "EXED_MESH_PERIMETER");
     let unit2 = cap("mesh units^2", "EXED_MESH_UNIT2");
     let block2 = cap("blocks^2", "EXED_MESH_BLOCK2");
+    let px2 = cap("px^2", "EXED_MESH_PX2");
     let unit1 = cap("mesh units", "EXED_MESH_UNIT1");
     let block1 = cap("blocks", "EXED_MESH_BLOCK1");
+    let px1 = cap("px", "EXED_MESH_PX");
 
     let mut area_text = area_word;
     area_text.extend_from_slice(format!(": {area:.2} ").as_bytes());
     area_text.extend_from_slice(&unit2);
     area_text.extend_from_slice(format!(" ({area_blocks:.2} ").as_bytes());
     area_text.extend_from_slice(&block2);
+    area_text.extend_from_slice(format!(", {area_px2:.2} ").as_bytes());
+    area_text.extend_from_slice(&px2);
     area_text.push(b')');
 
     let mut perimeter_text = perimeter_word;
@@ -436,6 +495,8 @@ fn measure_mesh(state: &mut State) {
     perimeter_text.extend_from_slice(&unit1);
     perimeter_text.extend_from_slice(format!(" ({perimeter_blocks:.2} ").as_bytes());
     perimeter_text.extend_from_slice(&block1);
+    perimeter_text.extend_from_slice(format!(", {perimeter_px:.2} ").as_bytes());
+    perimeter_text.extend_from_slice(&px1);
     perimeter_text.push(b')');
 
     state.area_key = area_text.clone();
@@ -457,9 +518,72 @@ fn measure_mesh(state: &mut State) {
         &perimeter_text,
     );
     log::info!(
-        "hf_extended_editor: GEOMETRY measure body=0x{body:x} points={} area={area:.4} ({area_blocks:.4} blocks^2) perimeter={perimeter:.4} ({perimeter_blocks:.4} blocks)",
+        "hf_extended_editor: GEOMETRY measure body=0x{body:x} points={} area={area:.4} ({area_blocks:.4} blocks^2, {area_px2:.4} px^2) perimeter={perimeter:.4} ({perimeter_blocks:.4} blocks, {perimeter_px:.4} px)",
         points.len()
     );
+}
+
+/// Computes the distance between two indexed mesh vertices once for a DISTANCE button click.
+fn measure_distance(state: &mut State) {
+    let body = top_body();
+    let points = read_mesh_points(body);
+    let index1 = read_index_field(state.index1_field);
+    let index2 = read_index_field(state.index2_field);
+    let distance_word = cap("DISTANCE", "EXED_MESH_DISTANCE");
+    let pair = index1
+        .zip(index2)
+        .filter(|(a, b)| *a < points.len() && *b < points.len());
+
+    let text = match pair {
+        Some((a, b)) => {
+            let distance = point_distance(points[a], points[b]);
+            let distance_blocks = length_in_blocks(distance);
+            let distance_px = length_in_pixels(distance);
+            let unit1 = cap("mesh units", "EXED_MESH_UNIT1");
+            let block1 = cap("blocks", "EXED_MESH_BLOCK1");
+            let px1 = cap("px", "EXED_MESH_PX");
+            let mut text = distance_word;
+            text.extend_from_slice(format!(": {distance:.2} ").as_bytes());
+            text.extend_from_slice(&unit1);
+            text.extend_from_slice(format!(" ({distance_blocks:.2} ").as_bytes());
+            text.extend_from_slice(&block1);
+            text.extend_from_slice(format!(", {distance_px:.2} ").as_bytes());
+            text.extend_from_slice(&px1);
+            text.push(b')');
+            log::info!(
+                "hf_extended_editor: GEOMETRY distance body=0x{body:x} points={} index1={a} index2={b} distance={distance:.4} ({distance_blocks:.4} blocks, {distance_px:.4} px)",
+                points.len()
+            );
+            text
+        }
+        None => {
+            log::warn!(
+                "hf_extended_editor: GEOMETRY distance rejected body=0x{body:x} points={} index1={index1:?} index2={index2:?}",
+                points.len()
+            );
+            let mut text = distance_word;
+            text.extend_from_slice(b": -");
+            text
+        }
+    };
+    state.distance_key = text.clone();
+    write_label(
+        state.distance_label,
+        0,
+        COLOR_WHITE,
+        ROW_W - 8.0,
+        FONT_14_NAME,
+        &text,
+    );
+}
+
+/// Reads one mesh index input field as a non-negative integer.
+fn read_index_field(field: usize) -> Option<usize> {
+    if field == 0 {
+        return None;
+    }
+    let bytes = engine::read_escadra_bytes(field + GUI_VALUE_STR)?;
+    parse_mesh_index(&bytes)
 }
 
 /// True when `gui` is one of the GEOMETRY point coordinate fields.
@@ -470,7 +594,10 @@ pub(crate) fn owns_field(gui: usize) -> bool {
     let Some(state) = guard.as_ref() else {
         return false;
     };
-    (state.x_field != 0 && gui == state.x_field) || (state.y_field != 0 && gui == state.y_field)
+    (state.x_field != 0 && gui == state.x_field)
+        || (state.y_field != 0 && gui == state.y_field)
+        || (state.index1_field != 0 && gui == state.index1_field)
+        || (state.index2_field != 0 && gui == state.index2_field)
 }
 
 /// Applies a committed X/Y coordinate field value to the selected mesh point's local vertex.
@@ -491,6 +618,7 @@ fn commit_field_inner(gui: usize, value: f32) {
     let is_x = state.x_field != 0 && gui == state.x_field;
     let is_y = state.y_field != 0 && gui == state.y_field;
     if !is_x && !is_y {
+        // The distance index inputs are read when the DISTANCE button is clicked.
         return;
     }
     if !value.is_finite() {
@@ -552,6 +680,7 @@ fn tick_inner() {
         state.point_key.clear();
         state.area_key.clear();
         state.perim_key.clear();
+        state.distance_key.clear();
         write_label(
             state.area_label,
             0,
@@ -562,6 +691,14 @@ fn tick_inner() {
         );
         write_label(
             state.perim_label,
+            0,
+            COLOR_WHITE,
+            ROW_W - 8.0,
+            FONT_14_NAME,
+            b"",
+        );
+        write_label(
+            state.distance_label,
             0,
             COLOR_WHITE,
             ROW_W - 8.0,
@@ -1068,6 +1205,85 @@ fn restyle() {
         (0.0, PERIM_Y),
     );
 
+    let distance_section = build_label(
+        panel,
+        b"EXED_MESH_DISTANCE_SECTION_HDR\0",
+        ROW_W,
+        18.0,
+        (0.0, DIST_SECTION_Y),
+    );
+    write_label(
+        distance_section,
+        0,
+        COLOR_ACTIVE,
+        ROW_W - 8.0,
+        FONT_14_NAME,
+        &cap("DISTANCE", "EXED_MESH_DISTANCE_SECTION"),
+    );
+    let index1_caption = build_label(
+        panel,
+        b"EXED_MESH_INDEX_1_CAP\0",
+        INDEX_CAPTION_W,
+        FIELD_H,
+        (INDEX_1_CAPTION_X, DIST_INPUT_Y),
+    );
+    write_label(
+        index1_caption,
+        2,
+        COLOR_CAPTION,
+        INDEX_CAPTION_W,
+        FONT_14_NAME,
+        &cap("INDEX 1", "EXED_MESH_INDEX_1"),
+    );
+    let index2_caption = build_label(
+        panel,
+        b"EXED_MESH_INDEX_2_CAP\0",
+        INDEX_CAPTION_W,
+        FIELD_H,
+        (INDEX_2_CAPTION_X, DIST_INPUT_Y),
+    );
+    write_label(
+        index2_caption,
+        2,
+        COLOR_CAPTION,
+        INDEX_CAPTION_W,
+        FONT_14_NAME,
+        &cap("INDEX 2", "EXED_MESH_INDEX_2"),
+    );
+    let index1_field = build_text_field(
+        panel,
+        b"EXED_MESH_INDEX_1_FIELD\0",
+        INDEX_FIELD_W,
+        FIELD_H,
+        (INDEX_1_FIELD_X, DIST_INPUT_Y),
+        template,
+    );
+    set_field_text(index1_field, b"0");
+    let index2_field = build_text_field(
+        panel,
+        b"EXED_MESH_INDEX_2_FIELD\0",
+        INDEX_FIELD_W,
+        FIELD_H,
+        (INDEX_2_FIELD_X, DIST_INPUT_Y),
+        template,
+    );
+    set_field_text(index2_field, b"1");
+    let distance_button = make_button(
+        panel,
+        b"EXED_MESH_DISTANCE_BTN\0",
+        MEASURE_BTN_W,
+        MEASURE_BTN_H,
+        (MEASURE_BTN_X, DIST_BTN_Y),
+        &cap("DISTANCE", "EXED_MESH_DISTANCE"),
+    );
+    let distance_label = build_label(
+        panel,
+        b"EXED_MESH_DISTANCE_RESULT\0",
+        ROW_W,
+        20.0,
+        (0.0, DIST_RESULT_Y),
+    );
+
     let state = State {
         panel,
         index_label,
@@ -1076,17 +1292,22 @@ fn restyle() {
         measure_button,
         area_label,
         perim_label,
+        index1_field,
+        index2_field,
+        distance_button,
+        distance_label,
         last_body: usize::MAX,
         last_selected: None,
         point_key: Vec::new(),
         area_key: Vec::new(),
         perim_key: Vec::new(),
+        distance_key: Vec::new(),
     };
     *STATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(state);
     log::info!(
-        "hf_extended_editor: GEOMETRY menu built: index={index_label:#x} x={x_field:#x} y={y_field:#x} measure={measure_button:#x} area={area_label:#x} perim={perim_label:#x}"
+        "hf_extended_editor: GEOMETRY menu built: index={index_label:#x} x={x_field:#x} y={y_field:#x} measure={measure_button:#x} area={area_label:#x} perim={perim_label:#x} index1={index1_field:#x} index2={index2_field:#x} distance_btn={distance_button:#x} distance={distance_label:#x}"
     );
     tick();
 }
@@ -1124,8 +1345,12 @@ mod tests {
             [MESH_UNIT, MESH_UNIT],
             [0.0, MESH_UNIT],
         ];
-        assert!((area_in_blocks(polygon_area(&square)) - 1.0).abs() < 1e-5);
-        assert!((perimeter_in_blocks(polygon_perimeter(&square)) - 4.0).abs() < 1e-5);
+        let area = polygon_area(&square);
+        let perimeter = polygon_perimeter(&square);
+        assert!((area_in_blocks(area) - 1.0).abs() < 1e-5);
+        assert!((perimeter_in_blocks(perimeter) - 4.0).abs() < 1e-5);
+        assert!((area_in_pixels2(area) - 625.0).abs() < 1e-3);
+        assert!((length_in_pixels(perimeter) - 100.0).abs() < 1e-4);
     }
 
     #[test]
@@ -1135,5 +1360,25 @@ mod tests {
         assert_eq!(format_number(-0.0), "0");
         assert_eq!(format_number(f32::NAN), "0");
         assert_eq!(format_number(2.0), "2");
+    }
+
+    #[test]
+    fn point_distance_matches_a_three_four_five_triangle() {
+        let distance = point_distance([0.0, 0.0], [3.0, 4.0]);
+        assert!((distance - 5.0).abs() < 1e-5);
+        assert!((length_in_blocks(distance) - 5.0 / MESH_UNIT).abs() < 1e-5);
+        assert!((point_distance([2.5, 2.5], [2.5, 2.5])).abs() < 1e-6);
+        assert!((length_in_pixels(distance) - 35.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn parse_mesh_index_accepts_plain_unsigned_integers() {
+        assert_eq!(parse_mesh_index(b"0"), Some(0));
+        assert_eq!(parse_mesh_index(b" 7 "), Some(7));
+        assert_eq!(parse_mesh_index(b"3\0"), Some(3));
+        assert_eq!(parse_mesh_index(b"1.0"), None);
+        assert_eq!(parse_mesh_index(b"-1"), None);
+        assert_eq!(parse_mesh_index(b""), None);
+        assert_eq!(parse_mesh_index(&[0xff]), None);
     }
 }

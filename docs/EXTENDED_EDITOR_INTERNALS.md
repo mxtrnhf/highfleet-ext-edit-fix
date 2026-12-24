@@ -370,8 +370,30 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
        screenshot. Needs a localisable explanation string/tooltip, preferably
        using the game's glossary logic.
      - Row of toggles: `L. THRUST`, `R. THRUST`, `LEG`, `CANNON #1`,
-       `CANNON #2`, `MISSILE`, `EVAC` — presumably spasm codes (unverified,
-       user hasn't checked).
+       `CANNON #2`, `MISSILE`, `EVAC`. Verified 2026-12-22 in Ghidra 1.163
+       (full detail in hf_notes `hf_graphics/editor-prop-buttons.md`):
+       - `L. THRUST` (`ED_PROP_LEFTTHRUST`): toggles spasm codes `{100, 102}`
+         (bank 1). `R. THRUST` (`ED_PROP_RIGHTTHRUST`): `{101, 103}` (bank 2).
+         Per selected Body: if either code is present, removes both; otherwise
+         appends both. Checked iff a selected Body has both codes.
+       - `LEG` (`ED_PROP_LEG`): toggles spasm codes `{400, 410}` plus
+         `is_leg` (`+0x7b0`) 1/0, `m_logic` (`+0x3c4`) 400/0 and
+         `m_logic_active` (`+0x3c8`) 1/0. Decision is on code 400 alone;
+         checked requires 400 + 410 + logic 400 + `is_leg != 0`.
+       - `CANNON #1` and `CANNON #2` (`ED_PROP_CANNON_01/02`): **identical
+         duplicates** in 1.163. Both toggle spasm codes `{200, 210}` and set
+         `m_meta` (`+0x1c0`) bits `0x1801` (OR on add; XOR-cleared on remove only
+         when all three bits were set). They do NOT touch `m_logic`. Checked iff
+         a selected Body has both 200 and 210.
+       - `MISSILE` (`ED_PROP_MISSILE`) and `EVAC` (`ED_PROP_EVAC`) are **dead
+         buttons**: the panel builder creates them, but `GUI_ClickFunc` has no
+         branch for either identifier and `setupPropsSecondaryMapModes` has no
+         checked-state branch for them. Clicking does nothing; no fields are
+         written.
+       - Checked-state refresh is `setupPropsSecondaryMapModes 0x140146840`:
+         it compares the GUI element's own name, tests the selected Bodies
+         (class `0xf`) and swaps the element background between `backname`
+         (`+0xab8`, off) and `backnameChecked` (`+0xb18`, on).
      - Identity fields: `NAME` (unused; only appears in `parts.seria`, ship
        `.seria` blueprints, and here in ext-ed), `ID` = `m_oid`,
        `SHIPNAME` (likely derelict from when ext-ed was the devs' main tool),
@@ -436,22 +458,48 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
          Placed in a corner (e.g. `MDL_FERMA1X1_01`, all 90-degree corners;
          rounded corners do not pop them out), they pop out slightly.
        - Spasmcodes = `m_spasmcode`, saved `CVec<int>` at `part+0x370`
-         (serializer key `0x140353410`): the list of command codes a part
-         accepts. `Part_HandleCommand` `0x1400533f0` runs a handler only when
-         `cmd.code` is in this list (exact match); cmd = `{code +0, value +4,
+         (serializer key `0x140353410`, written one `m_spasmcode=<int>` line per
+         element by `Log_WriteIntVector 0x140051420`): the list of command codes
+         a part accepts. `Part_HandleCommand` `0x1400533f0` runs a handler only
+         when `cmd.code` is in this list (exact match); cmd = `{code +0, value +4,
          ? +8, count +0xc, angle +0x10}`, returns false if count < 1, ignores
          the part if `Node_IsStateActive` (vtable +0x78) false. Known codes:
-         100/0x65(101) -> Engine_ServoUpdate; 0x66(102)/0x67(103) ->
-         Engine_ApplyThrustForce; 200 -> handler 0x140051060 (aim/rotation);
-         removing `m_spasmcode=200` makes cannons unable to fire; 400 ->
-         rotor joint motor loop (Joint_SetMotor x1.5); 0x19a(410) -> state
-         toggle on logic 400; 0xd2(210) -> compare with `+0x84c`. Editor
-         buttons edit the vector: `ED_PROP_LEFTTHRUST` `{100,0x66}`,
-         `ED_PROP_RIGHTTHRUST` `{0x65,0x67}`, `ED_PROP_LEG` `{400,0x19a}`
-         (also toggles logic `+0x3c4` 400/0), `ED_PROP_CANNON_01/02`
-         `{200,0xd2}` (logic 200/0xd2). Bank1 = `{100,102}`, bank2 =
-         `{101,103}`. See hf_notes `hf_graphics/click-func-analysis.md`.
-         `ED_PROP_MISSILE` / `ED_PROP_EVAC` codes not mapped in notes yet.
+         100/0x65(101) -> `Engine_ServoUpdate 0x140053690`; 0x66(102)/0x67(103)
+         -> `Engine_ApplyThrustForce 0x140028360`; 200 -> gun traverse
+         `Part_HandleRotateCommand 0x140053870` (aim servo + optional parallax;
+         removing `m_spasmcode=200` stops guns traversing); 0xd2(210) has **no
+         handler** in 1.163 (only compares command value to `part+0x84c`
+         `m_weapon_type`, then returns with no effect); 400 -> leg joint motor
+         loop (`Link_UpdateDistance` on struts, `Joint_SetMotor` on revolute
+         joints at speed*1.5, torque `Stats.m_mdl_leg_force`); 0x19a(410) ->
+         gear switch on logic 400 parts (`<0` toggles state, `1` retract,
+         `3` deploy; sent by `Creature_BroadcastCommand19A 0x140079b20`).
+         Editor button behaviour (verified; see hf_notes
+         `hf_graphics/editor-prop-buttons.md`):
+         - `ED_PROP_LEFTTHRUST` `{100,0x66}`, `ED_PROP_RIGHTTHRUST` `{0x65,0x67}`
+           (remove both if either is present, else append both).
+         - `ED_PROP_LEG` `{400,0x19a}`; also writes `+0x7b0` (`is_leg`) 1/0,
+           `+0x3c4` (`m_logic`) 400/0, `+0x3c8` (`m_logic_active`) 1/0.
+         - `ED_PROP_CANNON_01` and `ED_PROP_CANNON_02` are identical: both toggle
+           `{200,0xd2}` and OR/XOR `qword[+0x1c0]` (`m_meta`) with `0x1801`; the
+           only full-mask reader of `0x1801` is `Body_DieExplode` (selects the
+           `GUN_MSG` death message). Vanilla cannons carry `m_meta=6145` (0x1801).
+           Caveat: bit 0 of `0x1801` is shared with `0xd` (rupture-debris skip
+           in `Body_SpawnRuptureDebris`) and `0x40d` (1/100-ish force scale
+           instead of body radius in `Body_ApplyBlastForce` /
+           `Body_ApplyInverseSquareForce`), so replacing it with module meta
+           `0x20000000000` changes those too, not only the death text.
+         - `ED_PROP_MISSILE` / `ED_PROP_EVAC`: no ClickFunc branch and no refresh
+           branch in 1.163 -> dead buttons, click is a no-op.
+         Bank1 = `{100,102}`, bank2 = `{101,103}`. Serialization notes: `m_logic`
+         key `0x1403530d8` (omitted if 0), `m_logic_active` key `0x1403530e0`
+         (writes `true` only when nonzero), `is_leg` key `0x14035313c` (writes
+         `true` only when nonzero), `m_meta` key `0x140352fec` (unsigned decimal,
+         omitted if 0). In vanilla parts.seria: engines `m_logic=200`,
+         `m_logic_active=true`, codes 1,3,100,102; legs `m_logic=400`,
+         `m_logic_active=true`, `is_leg=true`, codes 27,400,410; guns
+         `m_meta=6145`, codes 6,5,15,26,200,210 (no `m_logic`). Ship designs
+         (`Objects/Designs/*.seria`) carry the same fields per part block.
        - `TILE TYPE` = `m_tile_group` (`Body+0x9bc`) and `SCRIPT` =
          `m_tile_script` (`Body+0x9c0`). Tile group drives sprite autotiling:
          neighbours with the same group choose the sprite frame (e.g.
@@ -725,8 +773,12 @@ Chronological; screenshots were sent in chat, not stored in repo unless added.
   - Buttons: `L. THRUST`, `R. THRUST`, `LEG`, `CANNON #1`, `CANNON #2`,
     `MISSILE`, `EVAC` (keys `ED_PROP_LEFTTHRUST`, `ED_PROP_RIGHTTHRUST`,
     `ED_PROP_LEG`, `ED_PROP_CANNON_01`, `ED_PROP_CANNON_02`,
-    `ED_PROP_MISSILE`, `ED_PROP_EVAC`). **Presumed** spasmcodes (unverified,
-    nobody checked).
+    `ED_PROP_MISSILE`, `ED_PROP_EVAC`). Verified 2026-12-22: the first five
+    are native spasm-code toggles (CANNON #1/#2 identical; LEG also sets
+    logic 400/active/is_leg; CANNON also sets `m_meta` 0x1801); `MISSILE` and
+    `EVAC` are dead buttons with no native click or refresh branch. See the
+    "EDIT tool / PROPERTIES observations" section above and hf_notes
+    `hf_graphics/editor-prop-buttons.md`.
   - Text/number fields seen on `MDL_AMMO`:
     `NAME` = "AMMO" (key `ED_PROP_NAME`), `ID` = `MDL_AMMO` (`ED_PROP_OID`,
     equals `m_oid`), `SHIPNAME` empty, `COUNT` = 1 (current stack amount; gets
@@ -1708,3 +1760,13 @@ Dense notes: `hf_notes/docs/findings/strategy/skirmish-mode.md` (phases 1-2) and
 - PRICE caption overlap: `prop_ui` moves each native caption from `GUI_TEXT` to a generated rich label `EXED_PROP_CAP_<index>` and clears `GUI_TEXT`. `price.rs` still wrote `GUI_TEXT` from `label_row` / `begin_edit` / `finish_edit` (`OL PRICE`, `SELECT ONE PART`, `OL PRICE SAVED`, `OL PRICE: ERROR`), so the native plain caption drew over the generated caption. `prop_ui::set_field_caption` now relayouts the generated caption and reapplies the accordion layout; `price.rs::set_caption` calls it (falling back to `GUI_TEXT` only before the accordion state exists during the builder pass).
 - RESOURCES `+`/`-` no-op: `ED_PROP_RESOURCES` is a `List` built with `withMinis=1` at `0x1400c99d4` (populated rows get `list_remove`; the empty row gets `list_add`). `List_SetupSliderRows` gives populated-row minis value `index >= 0` and gives the `+` row value `-1`. `GUI_ClickFunc` sends the `>= 0` branch to `ClickFunc_ListMiniDispatch` `0x1401404b0` (only `ED_PROP_ELOGICS`/`ED_IMAGE_SPRITES`/`ED_SUB_LIST`) and takes the negative branch at `0x14012f315..` for `-1` (only `ED_PROP_ELOGICS` add / `ED_IMAGE_SPRITES` add). Probe73 hooked only the first call site, so `-` worked while `+` stayed dead. Probe74 handles both: `stats::list_mini_dispatch` at `0x14012f442` (5 bytes) removes `m_resources[index]` for positive `ED_PROP_RESOURCES` clicks; `stats::list_mini_add` detours `0x14012f343` (`ADD RBX,0xa40`, 7 bytes) before the negative-branch identifier checks, adds via native `IntVector_ResizeZeroFill` `0x140081fa0` + default resource id `10` (hull) for `ED_PROP_RESOURCES`, and jumps to `GUI_ClickFunc`'s return path `0x14013e3fe`; other lists replay the original instruction. Both resolve last selected Body `0x1400db0b0` -> `GetStats(body+0x188)`, mark `DIRTY` so `OL.seria` saves on editor exit.
 - Probe75 root-cause corrections: the probe74 add called IntVector_ResizeZeroFill at the typo address  x14081fa0 (real function  x140081fa0), so an existing-Stats + click jumped into unmapped memory and the game hung; it also refused to add when a freshly created DUMMYPART_01 Body still had part_index=-1. Probe75 uses the native CVec<int> append VectorStride4_InsertValue  x1400127f0 (validated header, insert at end), resolves or creates/links the selected Body''s Stats via ensure_stats_records before appending, and reads the appended id from the ED_PROP_RESOURCE value string (+0xa60, non-negative integer) with hull 10 fallback when empty.
+## GEOMETRY distance calculator (probe76, 2026-12-24)
+
+- `src/mesh_ui.rs`: added a DISTANCE section below the AREA / PERIMETER results on `ED_MESH_PANEL`: header `EXED_MESH_DISTANCE_SECTION_HDR` (`DISTANCE`, y=16), captions `EXED_MESH_INDEX_1_CAP`/`_2_CAP` (`INDEX 1`/`INDEX 2`, y=46, width 74) with text fields `EXED_MESH_INDEX_1_FIELD`/`_2_FIELD` (width 80, initial values `0`/`1`, styled from `ED_MESH_BOX_WIDTH`), button `EXED_MESH_DISTANCE_BTN` (`DISTANCE`, y=84, same 260x30 geometry and x=-100 as measure), and result label `EXED_MESH_DISTANCE_RESULT` (y=120).
+- `measure_distance` runs only on LMB click of `EXED_MESH_DISTANCE_BTN`; reads the two field text strings via `Gui+0xa60`, parses non-negative base-10 0-based mesh indices (`parse_mesh_index`), bounds-checks against `mesh_count(top_body())`, computes `point_distance` (Euclidean in body-local mesh units), formats `DISTANCE: <d> mesh units (<d/3.571425> blocks)` using `EXED_MESH_UNIT1`/`EXED_MESH_BLOCK1`, logs `GEOMETRY distance ...`; invalid/out-of-range indexes display `DISTANCE: -` and log a warning. Changing selected body clears the result label; index fields are not overwritten by tick.
+- Index fields are included in `owns_field` (fast custom commit path) and `commit_field` is a no-op for them; they never edit mesh vertices or Stats. New keys `EXED_MESH_DISTANCE_SECTION`, `EXED_MESH_INDEX_1`, `EXED_MESH_INDEX_2`, `EXED_MESH_DISTANCE` added to release/test-install locale files and docs; 45 tests pass; probe76 DLL 823808 B SHA-256 `EA7563A9DBEC60572702B4989608ABA9ED27843091D727C3D2E6D09A1C29E891` at workspace root and active in `163 Highfleet\Modloader\mods\hf_extended_editor_v0.2.2_probe76.dll` (probe75 renamed `.disabled`).
+## GEOMETRY px outputs (probe77, 2026-12-24)
+
+- User ask: add pixel output to the GEOMETRY results, using `25 px` per block; add it to AREA / PERIMETER too.
+- `src/mesh_ui.rs`: `PIXELS_PER_BLOCK = 25.0`; `length_in_pixels(units) = length_in_blocks(units) * 25.0`; `area_in_pixels2(units) = area_in_blocks(units) * 625.0`. Outputs now append `, <value> px` (perimeter, distance) and `, <value> px^2` (area) inside the existing parentheses: `AREA: <u^2> mesh units^2 (<b^2> blocks^2, <px^2> px^2)`, `PERIMETER: <u> mesh units (<b> blocks, <px> px)`, `DISTANCE: <u> mesh units (<b> blocks, <px> px)`; logs also print px/px^2.
+- Keys `EXED_MESH_PX` (`px` / Russian `пкс`) and `EXED_MESH_PX2` (`px^2` / `пкс^2`) added to release/test-install locale files and docs; UTF-8 without BOM. Tests 45 pass (block conversion checks 1 block^2 = 625 px^2 and perimeter 100 px); probe77 DLL 826880 B SHA-256 `3E6FE133B53686B5EB3B7AB45270F703C5C19B3489A029FA6C78050FB9F94B32` at workspace root and active in `163 Highfleet\Modloader\mods\hf_extended_editor_v0.2.2_probe77.dll` (probe76 renamed `.disabled`).

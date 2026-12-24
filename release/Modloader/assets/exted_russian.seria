@@ -351,6 +351,12 @@
 #EXED_MESH_BLOCK2	блоков кв.
 #EXED_MESH_UNIT1	единиц сетки
 #EXED_MESH_BLOCK1	блоков
+#EXED_MESH_DISTANCE_SECTION	РАССТОЯНИЕ
+#EXED_MESH_INDEX_1	ИНДЕКС 1
+#EXED_MESH_INDEX_2	ИНДЕКС 2
+#EXED_MESH_DISTANCE	РАССТОЯНИЕ
+#EXED_MESH_PX	пкс
+#EXED_MESH_PX2	пкс^2
 #EXED_SLOTS_TOOLS	ИНСТРУМЕНТЫ СОЕДИНЕНИЙ
 #EXED_SLOTS_COUPLING	СОЕДИНЕНИЕ
 #EXED_SLOTS_X	X

@@ -290,6 +290,12 @@ Vanilla rich-label markup `{glossary=DISPLAY TEXT,GLOSS_KEY}` is parsed by the n
 | `EXED_MESH_BLOCK2` | `blocks^2` | area block unit suffix |
 | `EXED_MESH_UNIT1` | `mesh units` | perimeter raw unit suffix |
 | `EXED_MESH_BLOCK1` | `blocks` | perimeter block unit suffix |
+| `EXED_MESH_DISTANCE_SECTION` | `DISTANCE` | distance calculator section header |
+| `EXED_MESH_INDEX_1` | `INDEX 1` | first mesh index input caption |
+| `EXED_MESH_INDEX_2` | `INDEX 2` | second mesh index input caption |
+| `EXED_MESH_DISTANCE` | `DISTANCE` | distance button caption and result prefix |
+| `EXED_MESH_PX` | `px` | length pixel suffix |
+| `EXED_MESH_PX2` | `px^2` | area square-pixel suffix |
 
 ### COUPLINGS tools (probe62)
 
